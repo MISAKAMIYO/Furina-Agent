@@ -50,6 +50,8 @@ DEFAULT_BETTERGI_CONFIG: Dict[str, Any] = {
     "process_name": "BetterGI.exe",
     "check_interval": 30,        # 轮询间隔（秒）
     "auto_launch": True,         # 监控发现进程未启动时自动拉起
+    "launch_on_monitor_start": False,  # 开始监控时是否立即拉起 BetterGI（默认关闭：交给外部定时器）
+    "restart_after_task_done": False,  # 任务正常完成后 BGI 退出是否自动重启（默认关闭：交回外部计划任务）
     "auto_restart": True,        # 进程异常退出时自动重启
     "max_restarts": 2,           # 连续异常重启上限，超过后进入 alert
     "restart_reset_after": 3600, # 稳定运行超过该秒数后清零重启计数
@@ -195,6 +197,7 @@ class BetterGiManager:
         self._task_state = "idle"  # idle / running / done / error / canceled
         self._monitor_task: Optional[asyncio.Task] = None
         self._restarts = 0
+        self._external_wait = False  # 等待外部（计划任务）启动 BetterGI，期间不自动拉起
         self._launched_at: Optional[float] = None
         self._last_seen_at: Optional[float] = None
         self._last_error = ""
@@ -696,10 +699,19 @@ class BetterGiManager:
             return {"ok": True, "message": "监控已在运行"}
         self.cancel_relaunch("重新开始监控")
         self._relaunch_count = 0
-        self._state = "monitoring"
+        # 默认不主动拉起：把“什么时候启动”交给外部（Windows 计划任务 / 定时脚本）
+        self._external_wait = not bool(self._config.get("launch_on_monitor_start"))
+        self._state = "waiting" if self._external_wait else "monitoring"
         self._monitor_task = asyncio.get_running_loop().create_task(self._watch_loop())
-        self._emit("info", "已开始监控 BetterGI")
-        return {"ok": True, "message": "已开始监控"}
+        if self._external_wait:
+            self._emit("info", "已开始监控（等待外部启动 BetterGI，不自动拉起）")
+        else:
+            self._emit("info", "已开始监控 BetterGI")
+        return {
+            "ok": True,
+            "message": "已开始监控（等待外部启动）" if self._external_wait else "已开始监控",
+            "waiting_external": self._external_wait,
+        }
 
     async def stop_monitor(self) -> Dict[str, Any]:
         """停止监控"""
@@ -746,6 +758,9 @@ class BetterGiManager:
         now = time.time()
 
         if procs:
+            if self._external_wait:
+                self._external_wait = False
+                self._emit("info", "检测到外部已启动 BetterGI，进入正常监控")
             if self._state != "running":
                 self._state = "running"
                 self._launched_at = self._launched_at or (procs[0].get("create_time") or now)
@@ -774,11 +789,27 @@ class BetterGiManager:
             await self._notify(msg)
             return
 
-        if self._state in ("idle", "monitoring"):
+        if self._state in ("idle", "monitoring", "waiting"):
+            # 等待外部启动期间不拉起（避免和计划任务抢启动）
+            if self._external_wait:
+                return
             if self._config.get("auto_launch") and self._detect_or_config_path():
                 result = self.launch(mode="normal")
                 if not result.get("ok"):
                     self._state = "monitoring"
+            return
+
+        # 任务正常结束后的退出不算异常：默认不自动重启，把下一次启动交回外部计划任务
+        if (
+            self._task_state == "done"
+            and not self._config.get("restart_after_task_done")
+            and not self._config.get("relaunch_after_task")
+        ):
+            if self._state != "waiting":
+                self._emit("info", "任务已完成，BetterGI 已退出；等待外部计划任务下次启动")
+            self._state = "waiting"
+            self._external_wait = True
+            self._restarts = 0
             return
 
         # 之前是 running，现在消失 → 异常
@@ -2239,6 +2270,7 @@ class BetterGiManager:
 
         return {
             "state": self._state,
+            "waiting_external": self._external_wait,
             "monitoring": self._running_monitor(),
             "running": bool(procs),
             "pids": [p.get("pid") for p in procs],

@@ -14987,14 +14987,15 @@ function bgiRenderStatus(d) {
     const cfg = d.config || {};
     const stateMap = {
         idle: '待机', monitoring: '监控中', starting: '启动中', running: '运行中',
-        restarting: '重启中', alert: '异常告警', stopped: '已停止'
+        restarting: '重启中', alert: '异常告警', stopped: '已停止',
+        waiting: '等待外部启动'
     };
     const stateLabel = stateMap[d.state] || (d.state || '未知');
     const taskMap = { idle: '空闲', running: '进行中', done: '已完成', error: '异常', canceled: '已取消' };
     const taskLabel = taskMap[d.task_state] || (d.task_state || '空闲');
     const tone = d.state === 'running' ? 'ok'
         : d.state === 'alert' ? 'bad'
-        : d.state === 'monitoring' ? 'run'
+        : (d.state === 'monitoring' || d.state === 'waiting') ? 'run'
         : (d.state === 'starting' || d.state === 'restarting') ? 'warn'
         : d.state === 'stopped' ? 'off' : 'idle';
 
@@ -15096,6 +15097,8 @@ function bgiLoadConfig() {
             setChk('bgi-enabled', c.enabled);
             setChk('bgi-auto-monitor', c.auto_monitor);
             setChk('bgi-auto-launch', c.auto_launch);
+            setChk('bgi-launch-on-start', c.launch_on_monitor_start);
+            setChk('bgi-restart-after-done', c.restart_after_task_done);
             setChk('bgi-auto-restart', c.auto_restart);
             setChk('bgi-notify-qq', c.notify_qq);
             setChk('bgi-notify-task-events', c.notify_qq_task_events !== false);
@@ -15178,6 +15181,8 @@ function bgiCollectConfig() {
         enabled: document.getElementById('bgi-enabled').checked,
         auto_monitor: document.getElementById('bgi-auto-monitor').checked,
         auto_launch: document.getElementById('bgi-auto-launch').checked,
+        launch_on_monitor_start: !!((document.getElementById('bgi-launch-on-start') || {}).checked),
+        restart_after_task_done: !!((document.getElementById('bgi-restart-after-done') || {}).checked),
         auto_restart: document.getElementById('bgi-auto-restart').checked,
         bgi_path: document.getElementById('bgi-path').value.trim(),
         launch_mode: document.getElementById('bgi-launch-mode').value,
