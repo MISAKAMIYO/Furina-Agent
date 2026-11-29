@@ -133,8 +133,18 @@ class ServerManager:
         self._last_error = None  # 保留最后一条错误信息（供对话框使用）
         self._start_time = 0
     
+    MOBILE_PORT = 58370  # 手机端固定入口；被占用时回退随机端口
+
     def _find_free_port(self):
-        """查找空闲端口"""
+        """优先用固定端口（手机端配对地址稳定），不可用再随机。"""
+        for port in (self.MOBILE_PORT, 0):
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.bind(('', port))
+                    got = s.getsockname()[1]
+                return got
+            except OSError:
+                continue
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(('', 0))
             return s.getsockname()[1]

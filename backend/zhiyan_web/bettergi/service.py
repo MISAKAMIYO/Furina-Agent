@@ -652,6 +652,18 @@ class BetterGiManager:
             self._heal_retries = 0
             level = "info" if self._task_state == "done" else "warning"
             self._emit(level, f"任务结束：{event}，结果={result or '未知'}" + (f" - {message}" if message else ""))
+            # 推给手机（WebSocket 事件总线）
+            try:
+                from zhiyan_web.mobile.events import publish
+
+                publish(
+                    "task.done" if self._task_state == "done" else "task.error",
+                    session_id="",
+                    title="BetterGI 任务完成" if self._task_state == "done" else "BetterGI 任务异常",
+                    body=(f"{event}" + (f"：{message}" if message else ""))[:120],
+                )
+            except Exception:
+                pass
             if self._task_state == "done":
                 self._notify_task_event(f"BetterGI 任务完成：{event}（{result or 'success'}）")
                 self._record_exit_reason("done")
@@ -667,6 +679,12 @@ class BetterGiManager:
             self._last_task_result = str(result)
             self._record_exit_reason("task_error")
             self._emit("error", f"任务错误：{event}" + (f" - {message}" if message else ""))
+            try:
+                from zhiyan_web.mobile.events import publish
+
+                publish("task.error", session_id="", title="BetterGI 任务错误", body=(f"{event}" + (f"：{message}" if message else ""))[:120])
+            except Exception:
+                pass
             asyncio.create_task(self._notify(f"BetterGI 任务错误：{event} {message}"))
             if self._config.get("health_check"):
                 asyncio.create_task(self.run_health_chain(f"任务错误：{event} {message}".strip()))
@@ -1146,6 +1164,17 @@ class BetterGiManager:
         except Exception as exc:
             return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
         result["ok"] = not result.get("error") or bool(result.get("remote"))
+        if result.get("has_update"):
+            try:
+                from zhiyan_web.mobile.events import publish
+
+                publish(
+                    "update.available",
+                    title=f"BetterGI {result.get('remote') or ''} 可用",
+                    body=f"当前 {result.get('local') or '未知'}，可更新",
+                )
+            except Exception:
+                pass
         if result.get("has_update") and self._config.get("update_notify"):
             text = (
                 f"BetterGI 有新版本：{result.get('local') or '未知'} → {result.get('remote')}\n"

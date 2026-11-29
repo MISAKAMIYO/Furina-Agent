@@ -88,6 +88,7 @@ except Exception as e:
 
 # ============= 导入并注册路由（延迟导入，确保核心模块已初始化） =============
 from zhiyan_web.chat.routers import chat_router, avatar_router
+from zhiyan_web.mobile.routers import router as mobile_router
 from zhiyan_web.music.routers import music_router, download_router, netease_router, kugou_router, qq_router
 from zhiyan_web.economy.routers import economy_router
 from zhiyan_web.bottle.routers import bottle_router
@@ -131,6 +132,7 @@ from zhiyan_web.subagent.routers import router as subagent_router
 from zhiyan_web.bettergi.routers import router as bettergi_router
 
 app.include_router(chat_router)
+app.include_router(mobile_router)
 app.include_router(avatar_router)
 app.include_router(music_router)
 app.include_router(download_router)
