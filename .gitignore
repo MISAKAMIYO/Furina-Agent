@@ -77,3 +77,6 @@ desktop.ini
 /run_built_test.ps1
 # 编辑器/补丁留下的备份
 *.bak-*
+# 本地诊断脚本（含过 API Key，永不入库）
+backend/_dsh_*.py
+_dsh_*.py
