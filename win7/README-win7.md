@@ -4,6 +4,53 @@ Windows 7 最高只支持到 **Python 3.8.10**。本目录是一层兼容层 + �
 
 音乐播放器、BetterGI 托管、OCR、截屏录屏、DSH、插件市场这些依赖重或依赖 Win10+ API 的模块**不加载**，也不会出现在界面上能用的入口里。
 
+
+---
+
+## 零、32 位 Win7 直接用现成包（推荐）
+
+主程序（`dist\Furina Agent\Furina Agent.exe`）是 **64 位 + Python 3.14** 构建，**不能在 Win7 上运行**。
+Win7 上看到这个报错就是原因：
+
+```
+Failed to load Python DLL 'C:\...\Furina Agent\python314.dll'.
+LoadLibrary: 找不到指定的模块。
+```
+
+两条硬限制叠在一起：
+1. 那个包是 **x64**，32 位 Win7 根本加载不了 64 位 DLL；
+2. 即使换成 64 位 Win7，**Python 3.14 也不支持 Win7**（3.9 起就砍掉了），最后支持 Win7 的是 **3.8.10**。
+
+所以要给 32 位 Win7 用的，是这个专门的包：
+
+```
+Furina-Agent-Win7-x86.zip        （约 18MB，解压后约 40MB）
+  └─ Furina Agent Win7\Furina Agent Win7.exe   ← 32 位，双击运行
+```
+
+用法：
+1. 解压到任意目录（不要放在 `C:\Program Files` 这类需要管理员权限的位置）。
+2. 双击 `Furina Agent Win7.exe`，会自动开浏览器到 `http://127.0.0.1:<端口>/`。
+3. 首次使用在「设置」里填 API Key，会写到 exe 同级的 `data\settings.json`。
+4. 想沿用主程序的配置：把主程序目录里的 `data\settings.json` 复制到 exe 同级的 `data\` 下即可（加密的 Key 能直接解密）。
+
+**这个包能做什么**：Agent 对话（流式）、工具调用（文件读写 / 命令 / grep 等纯 Python 工具）、会话历史、记忆、好感度、BetterGI 托管的后端接口。
+**不能做什么**：音乐播放器、BetterGI 界面自动化（需要 64 位/新版依赖）、OCR、截屏录屏、TTS、DSH、插件市场、桌面壳（用系统浏览器代替）。
+
+## 零之二、自己构建 32 位 Win7 包
+
+需要 **32 位 Python 3.8.10**（`python-3.8.10.exe`，不是 amd64）：
+
+```bat
+python -m venv .venv38x86
+.venv38x86\Scripts\activate
+python -m pip install -r win7\requirements-win7.txt
+python -m pip install "pyinstaller==6.11.1"
+python -m PyInstaller win7\build_win7.spec --noconfirm --clean --distpath dist_win7 --workpath build_win7
+```
+
+产物：`dist_win7\Furina Agent Win7\`（32 位，PE machine = 0x14c）。
+
 ---
 
 ## 一、装什么
