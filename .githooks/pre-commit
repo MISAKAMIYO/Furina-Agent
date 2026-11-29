@@ -1,0 +1,31 @@
+#!/bin/sh
+# 提交前红线：任何看起来像密钥的内容都不允许进入仓库。
+# 安装：git config core.hooksPath .githooks
+# 绕过（不推荐，慎用）：git commit --no-verify
+
+PATTERNS='sk-[A-Za-z0-9]{20,}|sk-or-v1-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'
+
+FILES=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$FILES" ] && exit 0
+
+# 1) 路径黑名单：隐私/凭据文件永远不许提交
+BAD=$(printf '%s\n' "$FILES" | grep -E '(^|/)(data/|\.env$|\.env\.[^/]*$|.*\.pem$|.*\.key$|.*\.p12$|id_rsa|id_ed25519|settings\.json$|cookies[^/]*\.json$)' | grep -v '^config\.example/' || true)
+if [ -n "$BAD" ]; then
+  echo "[pre-commit] 已阻止：以下路径属于隐私/凭据类，不允许提交——" >&2
+  printf '%s\n' "$BAD" | sed 's/^/  - /' >&2
+  echo "  需要公开的配置请脱敏后放到 config.example/ 下。" >&2
+  exit 1
+fi
+
+# 2) 内容扫描：只看新增行，命中疑似密钥就拦
+HITS=$(git diff --cached -U0 --diff-filter=ACM \
+  | awk '/^\+\+\+ /{f=substr($0,7); next} /^\+/ && !/^\+\+\+/{print f": "substr($0,2)}' \
+  | grep -E "$PATTERNS" || true)
+if [ -n "$HITS" ]; then
+  echo "[pre-commit] 已阻止：检测到疑似 API Key / Token / 私钥——" >&2
+  printf '%s\n' "$HITS" | head -20 | sed 's/^/  /' >&2
+  echo "  请改成占位符（例如 sk-xxxx）或从提交里移除后再试。" >&2
+  exit 1
+fi
+
+exit 0
