@@ -1,0 +1,160 @@
+package com.misaka.furina.service
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.util.Log
+import com.misaka.furina.data.AppContainer
+import com.misaka.furina.notify.NotifyCenter
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * 前台服务：保持到电脑端 /api/mobile/events 的 WebSocket，收到事件就发本地通知。
+ * 断线按 2s→4s→8s…→30s 退避重连。
+ */
+class EventService : Service() {
+    companion object {
+        const val ACTION_START = "com.misaka.furina.START_EVENTS"
+        const val ACTION_STOP = "com.misaka.furina.STOP_EVENTS"
+        private const val TAG = "EventService"
+        private const val NOTIF_ID = 1001
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder()
+        .pingInterval(25, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+    private var socket: WebSocket? = null
+    private var attempt = 0
+    private var stopped = false
+
+    private val reconnect = Runnable { connect() }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopped = true
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            else -> {
+                stopped = false
+                startForeground(NOTIF_ID, NotifyCenter.serviceNotification(this))
+                connect()
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun wsUrl(): String? {
+        if (!AppContainer.isPaired) return null
+        val base = AppContainer.baseUrl
+            .replaceFirst("https://", "wss://")
+            .replaceFirst("http://", "ws://")
+        return "$base/api/mobile/events?token=${AppContainer.token}"
+    }
+
+    private fun connect() {
+        if (stopped) return
+        val url = wsUrl() ?: run { stopSelf(); return }
+        handler.removeCallbacks(reconnect)
+        socket?.close(1000, null)
+        val req = Request.Builder().url(url).build()
+        socket = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                attempt = 0
+                Log.i(TAG, "events connected")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { handleEvent(JSONObject(text)) }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.w(TAG, "events failure: ${t.message}")
+                scheduleReconnect()
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (!stopped) scheduleReconnect()
+            }
+        })
+    }
+
+    private fun scheduleReconnect() {
+        if (stopped) return
+        attempt = (attempt + 1).coerceAtMost(5)
+        val delay = (2000L shl (attempt - 1)).coerceAtMost(30_000L)
+        handler.postDelayed(reconnect, delay)
+    }
+
+    private fun handleEvent(obj: JSONObject) {
+        when (val type = obj.optString("type")) {
+            "hello", "pong" -> return
+            "task.done" -> NotifyCenter.show(
+                this,
+                obj.optString("title", "任务完成"),
+                obj.optString("body", ""),
+                NotifyCenter.CH_TASK
+            )
+            "task.error" -> NotifyCenter.show(
+                this,
+                obj.optString("title", "任务异常"),
+                obj.optString("body", ""),
+                NotifyCenter.CH_TASK
+            )
+            "approval.requested" -> NotifyCenter.show(
+                this,
+                obj.optString("title", "需要授权"),
+                obj.optString("body", ""),
+                NotifyCenter.CH_APPROVAL
+            )
+            "update.available" -> NotifyCenter.show(
+                this,
+                obj.optString("title", "有可用更新"),
+                obj.optString("body", ""),
+                NotifyCenter.CH_UPDATE
+            )
+            "chat.done" -> NotifyCenter.show(
+                this,
+                obj.optString("title", "回复完成"),
+                obj.optString("body", ""),
+                NotifyCenter.CH_TASK
+            )
+            else -> Log.d(TAG, "event: $type")
+        }
+    }
+
+    override fun onDestroy() {
+        stopped = true
+        handler.removeCallbacksAndMessages(null)
+        socket?.close(1000, "service stopped")
+        socket = null
+        super.onDestroy()
+    }
+
+    /** 便捷启停（供 UI 调用）。 */
+    object Controller {
+        fun start(ctx: Context) {
+            val i = Intent(ctx, EventService::class.java).setAction(ACTION_START)
+            ctx.startForegroundService(i)
+        }
+
+        fun stop(ctx: Context) {
+            val i = Intent(ctx, EventService::class.java).setAction(ACTION_STOP)
+            ctx.startService(i)
+        }
+    }
+}

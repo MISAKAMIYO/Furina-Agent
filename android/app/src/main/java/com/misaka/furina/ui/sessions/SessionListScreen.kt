@@ -10,7 +10,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,11 +36,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import com.misaka.furina.data.Api
+import com.misaka.furina.data.AppContainer
+import com.misaka.furina.service.EventService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
 data class SessionItem(val id: String, val title: String, val preview: String, val updatedAt: String)
 
@@ -43,9 +52,13 @@ data class SessionItem(val id: String, val title: String, val preview: String, v
 @Composable
 fun SessionListScreen(onOpenSession: (String, String) -> Unit, onUnpair: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val ctx = LocalContext.current
+    var bgPush by remember { mutableStateOf(AppContainer.prefs.getBoolean("bg_push", true)) }
     var items by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<SessionItem?>(null) }
+    var creating by remember { mutableStateOf(false) }
 
     fun reload() {
         loading = true
@@ -69,54 +82,121 @@ fun SessionListScreen(onOpenSession: (String, String) -> Unit, onUnpair: () -> U
         }
     }
 
+    fun create() {
+        if (creating) return
+        creating = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { Api.createSession("新的对话") } }
+                .onSuccess { id -> onOpenSession(id, "新的对话") }
+                .onFailure { error = it.message ?: "新建失败" }
+            creating = false
+            reload()
+        }
+    }
+
+    fun delete(item: SessionItem) {
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { Api.deleteSession(item.id) } }
+                .onFailure { error = it.message ?: "删除失败" }
+            pendingDelete = null
+            reload()
+        }
+    }
+
     LaunchedEffect(Unit) { reload() }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("删除会话") },
+            text = { Text("确定删除「${target.title}」？聊天记录会一起删掉。") },
+            confirmButton = { TextButton(onClick = { delete(target) }) { Text("删除") } },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("取消") } }
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("会话") },
                 actions = {
+                    IconButton(onClick = {
+                        bgPush = !bgPush
+                        AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
+                        if (bgPush) {
+                            runCatching { EventService.Controller.start(ctx) }
+                            Toast.makeText(ctx, "后台推送已开启", Toast.LENGTH_SHORT).show()
+                        } else {
+                            EventService.Controller.stop(ctx)
+                            Toast.makeText(ctx, "后台推送已关闭", Toast.LENGTH_SHORT).show()
+                        }
+                    }) {
+                        Icon(
+                            if (bgPush) Icons.Default.Notifications else Icons.Default.NotificationsOff,
+                            contentDescription = "后台推送"
+                        )
+                    }
+                    IconButton(onClick = { create() }) {
+                        Icon(Icons.Default.Add, contentDescription = "新建")
+                    }
                     IconButton(onClick = { reload() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "刷新")
                     }
-                    TextButton(onClick = onUnpair) { Text("断开") }
+                    TextButton(onClick = {
+                        runCatching { EventService.Controller.stop(ctx) }
+                        onUnpair()
+                    }) { Text("断开") }
                 }
             )
         }
     ) { pad ->
         when {
-            loading -> Column(Modifier.fillMaxSize().padding(pad), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                CircularProgressIndicator()
-            }
-            error.isNotBlank() -> Column(Modifier.fillMaxSize().padding(pad).padding(24.dp)) {
+            loading && items.isEmpty() -> Column(
+                Modifier.fillMaxSize().padding(pad),
+                horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) { CircularProgressIndicator() }
+
+            error.isNotBlank() && items.isEmpty() -> Column(Modifier.fillMaxSize().padding(pad).padding(24.dp)) {
                 Text(error, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { reload() }) { Text("重试") }
             }
+
             items.isEmpty() -> Column(Modifier.fillMaxSize().padding(pad).padding(24.dp)) {
-                Text("还没有会话。在电脑端发一条消息，或回聊天页新建。")
+                Text("还没有会话，点右上角 + 新建。")
             }
+
             else -> LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(pad),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(items) { s ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenSession(s.id, s.title) }
-                    ) {
-                        Column(Modifier.padding(14.dp)) {
-                            Text(s.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (s.preview.isNotBlank()) {
+                    Card(modifier = Modifier.fillMaxWidth().clickable { onOpenSession(s.id, s.title) }) {
+                        Row(Modifier.padding(14.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    s.preview,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    s.title,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (s.preview.isNotBlank()) {
+                                    Text(
+                                        s.preview,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    s.updatedAt.take(16).replace("T", " "),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                Text(s.updatedAt.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall)
+                            IconButton(onClick = { pendingDelete = s }) {
+                                Icon(Icons.Default.Delete, contentDescription = "删除")
                             }
                         }
                     }

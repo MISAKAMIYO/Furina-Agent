@@ -111,6 +111,34 @@ object Api {
         }
     }
 
+    /** 新建会话，返回 id。 */
+    fun createSession(title: String = ""): String {
+        val body = JSONObject().put("title", title).toString().toRequestBody(JSON.toMediaType())
+        val req = authed("${AppContainer.baseUrl}/api/mobile/sessions").post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("新建会话失败（HTTP ${resp.code}）")
+            return JSONObject(text).getJSONObject("session").optString("id")
+        }
+    }
+
+    fun deleteSession(sessionId: String) {
+        val req = authed("${AppContainer.baseUrl}/api/mobile/sessions/$sessionId").delete().build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("删除失败（HTTP ${resp.code}）")
+        }
+    }
+
+    /** 批准/拒绝挂起的工具调用。 */
+    fun decideApproval(approvalId: String, allow: Boolean) {
+        val body = JSONObject().put("decision", if (allow) "allow" else "deny")
+            .toString().toRequestBody(JSON.toMediaType())
+        val req = authed("${AppContainer.baseUrl}/api/mobile/approvals/$approvalId").post(body).build()
+        http.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) error("审批提交失败（HTTP ${resp.code}）")
+        }
+    }
+
     fun messages(sessionId: String): JSONArray {
         val req = authed("${AppContainer.baseUrl}/api/mobile/sessions/$sessionId/messages").get().build()
         http.newCall(req).execute().use { resp ->

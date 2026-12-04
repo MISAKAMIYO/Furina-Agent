@@ -3,12 +3,15 @@
 Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/api/mobile/*`。
 目标机型：一加 8T（Android 11+，minSdk 30）。
 
-## 已完成（M1）
+## 已完成（M1 + M2 + M3 源码）
 1. 工程骨架：Gradle KTS + Compose + Navigation。
 2. 配对页：手填 `http://<Tailscale IP>:58370` + 6 位配对码，或扫二维码（`furina://pair?host=&port=&code=`）。
-3. 会话列表：拉取 `/api/mobile/sessions`，点击进入。
-4. 聊天页：加载历史 + 发送消息，SSE 逐字渲染（工具调用与结果以灰色小字插入）。
-5. token 用 `EncryptedSharedPreferences` 存；不写日志。
+3. 会话列表：拉取会话、**新建（+）/ 删除（带确认）**、刷新、断开配对、后台推送开关。
+4. 聊天页：加载历史 + 发送消息，SSE 逐字渲染。
+5. **工具调用卡片**：名称 / 参数 / 运行中→完成/失败 / 结果预览。
+6. **审批卡片**：`approval_request` 到达时显示「拒绝 / 允许一次」，直接调 `/api/mobile/approvals/{id}`。
+7. **后台推送（M3）**：前台服务保持 WebSocket（`/api/mobile/events`），任务完成/异常/更新/审批 → 系统通知；断线 2s→30s 退避重连。
+8. token 用 `EncryptedSharedPreferences` 存；不写日志。
 
 ## 怎么构建
 1. 安装 Android Studio（或命令行 SDK），JDK 17。
@@ -46,8 +49,8 @@ app/src/main/java/com/misaka/furina/
 2. 允许明文 HTTP 仅因为 Tailscale 隧道已加密；**不要**把 58370 直接暴露到公网。
 3. 危险操作（启动/停止/命令执行）在电脑端有设备白名单校验（后续版本补）。
 
-## 下一步（M2/M3）
-1. 工具调用卡片（结构化展示，而不是灰色文本）。
-2. 审批按钮（approve/deny）。
-3. 前台服务 + WebSocket 事件推送 + 系统通知。
-4. 断线重连与消息补拉。
+## 下一步（M4）
+1. 断线重连后的消息补拉（`Last-Event-ID` / 时间游标）。
+2. 通知点开直达对应会话（deep link）。
+3. APK 体积优化：扫码换 Play Services 版 ML Kit；release 构建开 minify。
+4. 前台服务在 Android 14 的 `dataSync` 类型与电池优化引导。

@@ -1,9 +1,18 @@
 package com.misaka.furina
 
 import android.net.Uri
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.misaka.furina.service.EventService
 import androidx.compose.runtime.Composable
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -20,7 +29,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            FurinaTheme { FurinaNavHost() }
+            FurinaTheme {
+                val ctx = LocalContext.current
+                val permLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestPermission()
+                ) { /* 拒绝也不阻塞使用，只是收不到通知 */ }
+
+                LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                        != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        permLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    // 已配对且开着后台推送 → 拉起前台服务
+                    val bg = AppContainer.prefs.getBoolean("bg_push", true)
+                    if (AppContainer.isPaired && bg) {
+                        runCatching { EventService.Controller.start(ctx) }
+                    }
+                }
+                FurinaNavHost()
+            }
         }
     }
 }

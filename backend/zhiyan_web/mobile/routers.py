@@ -193,7 +193,7 @@ async def chat_send(payload: Dict[str, Any], device: Dict[str, Any] = Depends(re
                 event["seq"] = seq
                 event["session_id"] = session_id
                 # 需要手机端弹通知的事件同步广播一份
-                if event_type in ("approval", "question"):
+                if event_type in ("approval_request", "question"):
                     publish("approval.requested", session_id=session_id, title="需要授权", body=str(event.get("text") or event.get("message") or "")[:120])
                 yield f"id: {seq}\nevent: {event_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
                 if event_type == "chunk":
@@ -211,6 +211,19 @@ async def chat_send(payload: Dict[str, Any], device: Dict[str, Any] = Depends(re
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/approvals/{approval_id}")
+async def decide_approval(approval_id: str, payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    """手机端批准/拒绝被挂起的工具调用。"""
+    from zhiyan_web.core.llm import approval_broker
+
+    decision = str(payload.get("decision") or "").lower()
+    allow = decision in ("allow", "allow_once", "approve")
+    ok = approval_broker.decide(approval_id, "allow" if allow else "deny")
+    if not ok:
+        raise HTTPException(status_code=404, detail="审批已失效或已被处理")
+    return {"status": "success", "id": approval_id, "decision": "allow" if allow else "deny"}
 
 
 @router.post("/chat/stop")
