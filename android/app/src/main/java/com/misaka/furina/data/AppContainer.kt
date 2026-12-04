@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * 与电脑端 /api/mobile/* 通信的全部逻辑。
+ * 与电脑端 /api/mobile 接口通信的全部逻辑。
  *
  * 只用 OkHttp + org.json（无 Retrofit / 序列化插件），减少构建依赖。
  * token 存 EncryptedSharedPreferences，不写日志。
@@ -43,6 +43,11 @@ object AppContainer {
         baseUrl = prefs.getString("base_url", "") ?: ""
         token = prefs.getString("token", "") ?: ""
         deviceName = prefs.getString("device_name", "一加 8T") ?: "一加 8T"
+    }
+
+    /** 配对前先设置地址（baseUrl 的 setter 对外只读）。 */
+    fun setBaseUrl(base: String) {
+        baseUrl = base.trim().trimEnd('/')
     }
 
     fun saveSession(base: String, tok: String, name: String) {

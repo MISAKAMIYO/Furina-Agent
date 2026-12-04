@@ -60,7 +60,7 @@ private fun FurinaNavHost() {
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
             val title = entry.arguments?.getString("title").orEmpty().ifBlank { "对话" }
-            ChatScreen(sessionId = sessionId, title = title, onBack = { nav.popBackStack() })
+            ChatScreen(sessionId = sessionId, rawTitle = title, onBack = { nav.popBackStack() })
         }
     }
 }

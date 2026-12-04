@@ -10,3 +10,4 @@ captures/
 app/build/
 *.apk
 *.aab
+build_log.txt

@@ -111,7 +111,7 @@ fun PairScreen(onPaired: () -> Unit) {
                     scope.launch {
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                AppContainer.baseUrl = host.trim().trimEnd('/')
+                                AppContainer.setBaseUrl(host)
                                 val deviceId = AppContainer.prefs.getString("device_id", null)
                                     ?: UUID.randomUUID().toString().also {
                                         AppContainer.prefs.edit().putString("device_id", it).apply()
