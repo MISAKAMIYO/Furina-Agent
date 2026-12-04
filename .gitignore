@@ -80,3 +80,6 @@ desktop.ini
 # 本地诊断脚本（含过 API Key，永不入库）
 backend/_dsh_*.py
 _dsh_*.py
+
+# Android 本地构建日志
+android/build_log.txt
