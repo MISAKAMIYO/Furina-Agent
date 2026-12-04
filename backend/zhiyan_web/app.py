@@ -75,6 +75,26 @@ app.add_middleware(
 load_settings()
 init_core()
 
+# ============= 局域网访问守卫 =============
+# 手机在内网/Tailscale 上只允许访问 /api/mobile/*（这些接口都有 token 校验）；
+# 其余路由（网页 UI、聊天、插件等）仅限本机 loopback，避免把整站暴露到局域网。
+from fastapi.responses import JSONResponse as _JSONResponse
+
+
+@app.middleware("http")
+async def _lan_guard(request, call_next):
+    client_host = request.client.host if request.client else ""
+    if client_host in ("127.0.0.1", "::1", "localhost"):
+        return await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/mobile") or path == "/favicon.ico":
+        return await call_next(request)
+    return _JSONResponse(
+        status_code=403,
+        content={"detail": "仅允许本机访问；手机请使用 /api/mobile 接口"},
+    )
+
+
 # ============= 挂载静态文件 =============
 app.mount("/static", StaticFiles(directory=os.path.join(FRONTEND_DIR, 'static')), name="static")
 
@@ -89,6 +109,7 @@ except Exception as e:
 # ============= 导入并注册路由（延迟导入，确保核心模块已初始化） =============
 from zhiyan_web.chat.routers import chat_router, avatar_router
 from zhiyan_web.mobile.routers import router as mobile_router
+from zhiyan_web.mobile.im_routers import router as mobile_im_router
 from zhiyan_web.music.routers import music_router, download_router, netease_router, kugou_router, qq_router
 from zhiyan_web.economy.routers import economy_router
 from zhiyan_web.bottle.routers import bottle_router
@@ -133,6 +154,7 @@ from zhiyan_web.bettergi.routers import router as bettergi_router
 
 app.include_router(chat_router)
 app.include_router(mobile_router)
+app.include_router(mobile_im_router)
 app.include_router(avatar_router)
 app.include_router(music_router)
 app.include_router(download_router)

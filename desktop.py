@@ -62,7 +62,7 @@ class Config:
     WINDOW_MIN_HEIGHT = 700
     
     # 服务器配置
-    SERVER_HOST = "127.0.0.1"
+    SERVER_HOST = "0.0.0.0"  # 局域网/手机可访问；非本机请求只允许 /api/mobile
     SERVER_PORT = None  # 自动选择空闲端口
     SERVER_START_TIMEOUT = 60  # 服务器启动超时（秒），插件较多时可能需要更长时间
     

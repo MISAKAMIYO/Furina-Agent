@@ -69,6 +69,19 @@ async def create_pair_code(request: Request):
     return {"status": "success", **result}
 
 
+@router.get("/ping")
+async def ping():
+    """手机填地址时先探活：不需要 token，只回主机名与版本。"""
+    import socket
+
+    return {
+        "status": "ok",
+        "app": "Furina Agent",
+        "host": socket.gethostname(),
+        "edition": "mobile-api",
+    }
+
+
 @router.post("/pair")
 async def pair(payload: Dict[str, Any]):
     """手机扫码后提交配对码，换取设备 token。"""

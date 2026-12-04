@@ -460,17 +460,33 @@ class QQOfficialClient:
         self.connected = False
         return {"ok": True, "message": "接收客户端已停止"}
 
+    # 凭据类错误：重试没有意义，直接停掉并提示用户改配置
+    _FATAL_HINTS = ("100016", "invalid appid", "invalid appsecret", "invalid appid or secret")
+
     async def _run(self) -> None:
+        backoff = 5.0
         while True:
             try:
                 await self._connect_once()
+                backoff = 5.0
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                self.last_error = str(e)
-                logger.warning(f"[QQ官方] 连接异常: {e}")
+                text = str(e)
+                self.last_error = text
                 self.connected = False
-            await asyncio.sleep(5)
+                if any(h in text.lower() for h in self._FATAL_HINTS):
+                    self.last_error = (
+                        "AppID / AppSecret 无效（100016），已停止自动重连。"
+                        "请在设置里改正凭据，或关闭 QQ 官方机器人。"
+                    )
+                    logger.error(f"[QQ官方] {self.last_error}")
+                    return
+                logger.warning(f"[QQ官方] 连接异常: {text}（{int(backoff)} 秒后重试）")
+                await asyncio.sleep(backoff)
+                backoff = min(backoff * 2, 300.0)
+                continue
+            await asyncio.sleep(backoff)
 
     async def _connect_once(self) -> None:
         import websockets
