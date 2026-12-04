@@ -26,7 +26,7 @@
   - 自托管 Web UI 与 REST/WS API（uvicorn）
   - Node 链路如需 Node 能力，由 Python 按需拉起并管理
 - Node（游戏链路，专用）
-  - 仅 miao / Yunzai / NapCat 相关桥接服务（New Chat 游戏玩法链路）
+  - 仅 miao / Yunzai 相关桥接服务（New Chat 游戏玩法链路）
   - 不承担任何常规业务
 
 ## 三、进程树
@@ -39,7 +39,7 @@ zhiyan-agent-shell（Rust 壳，父进程）
 Node 链路（端口段 2536-2540，按需由 Python 拉起）
 ├── miao-bridge
 ├── Yunzai
-└── NapCat（QQ 协议侧）
+└── QQ 官方机器人（开放平台）　　　# NapCat 已移除
 ```
 
 明确说明：

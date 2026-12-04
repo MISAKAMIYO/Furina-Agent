@@ -144,7 +144,6 @@ from zhiyan_web.screencap.routers import router as screencap_router
 from zhiyan_web.files.routers import router as files_router
 from zhiyan_web.context_compress.routers import router as context_compress_router
 from zhiyan_web.usage.routers import router as usage_router
-from zhiyan_web.platform.routers import router as qq_platform_router
 from zhiyan_web.platform.official_routers import router as qq_official_router
 from zhiyan_web.edu.routers import edu_router, teach_router, init_edu_tables
 from zhiyan_web.mcp.routers import router as mcp_router
@@ -191,7 +190,6 @@ app.include_router(screencap_router)
 app.include_router(files_router)
 app.include_router(context_compress_router)
 app.include_router(usage_router)
-app.include_router(qq_platform_router)
 app.include_router(qq_official_router)
 app.include_router(edu_router)
 app.include_router(teach_router)

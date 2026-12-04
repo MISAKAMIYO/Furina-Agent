@@ -29,7 +29,7 @@ def register_qq_tools() -> None:
         return
 
     from zhiyan_web.platform.manager import get_qq_platform_manager, _get_qq_platform_cfg
-    from zhiyan_web.platform.onebot_client import build_media_segment, path_to_qq_file
+    from zhiyan_web.platform.manager import build_media_segment, path_to_qq_file
 
     count = 0
 
@@ -278,7 +278,7 @@ def register_qq_tools() -> None:
         # 普通文件走 NapCat 上传接口，其余媒体走消息段发送
         if mtype == "file":
             await _m._pace_send(_get_qq_platform_cfg())
-            from zhiyan_web.platform.onebot_client import path_to_qq_file
+            from zhiyan_web.platform.manager import path_to_qq_file
             file_ref = _m._qq_upload_path(path_to_qq_file(str(file)))
             if ttype == "private":
                 resp = await client.upload_private_file(target_id, file_ref, timeout=60)
@@ -289,7 +289,7 @@ def register_qq_tools() -> None:
                 return f"已向 {target_type} {target_id} 上传文件: {file_ref}"
             return f"错误: 文件上传失败: {resp}"
 
-        from zhiyan_web.platform.onebot_client import build_media_segment, path_to_qq_file
+        from zhiyan_web.platform.manager import build_media_segment, path_to_qq_file
         seg = build_media_segment(mtype, path_to_qq_file(str(file)))
         payload: Any = []
         if str(text or "").strip():

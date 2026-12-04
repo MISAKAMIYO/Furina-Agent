@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Furina Agent Web</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=20261204pair2">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261204qqoff">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" id="hljs-theme">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -2523,75 +2523,11 @@
                     <div class="settings-section">
 <div class="settings-section-title"><i class="fab fa-qq"></i> QQ 官方机器人（开放平台）</div>
                         <div class="form-tips" style="margin-bottom:10px;">
-                            AppID / AppSecret 来自 QQ 开放平台。目标 ID 可以留空：先让目标 QQ 给机器人发一条消息（群聊需 @机器人），
-                            系统会自动记录 openid 并用于 BetterGI 推送；也可以手动填入 user_openid / group_openid 固定目标。
+                            NapCat / OneBot 支持已下线。官方机器人（AppID / AppSecret / 目标 / 消息接收 / 命令）统一在「QQ 平台管控」页面配置。
                         </div>
-                        <div class="settings-grid-2">
-                            <div>
-                                <div class="toggle-label">AppID</div>
-                                <input type="text" id="bgi-qo-appid" class="input-lg" placeholder="机器人 AppID">
-                            </div>
-                            <div>
-                                <div class="toggle-label">AppSecret</div>
-                                <input type="password" id="bgi-qo-secret" class="input-lg" placeholder="留空则不修改" autocomplete="off">
-                                <div class="form-tips" style="margin-top:4px;">加密保存、保存后不回显；改完密钥点本区块或页面底部「保存配置」都会写入。</div>
-                            </div>
-                            <div>
-                                <div class="toggle-label">目标类型</div>
-                                <select id="bgi-qo-target-type" class="input-lg">
-                                    <option value="group">群（group_openid）</option>
-                                    <option value="user">用户（user_openid）</option>
-                                    <option value="channel">频道（channel_id）</option>
-                                </select>
-                            </div>
-                            <div>
-                                <div class="toggle-label">目标 ID</div>
-                                <input type="text" id="bgi-qo-target-id" class="input-lg" placeholder="留空=自动（最近一次入站会话），或填 user_openid / group_openid">
-                            </div>
-                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用官方机器人</span></label>
-                            <label class="bgi-switch"><input type="checkbox" id="bgi-notify-official"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">BetterGI 事件也推送到官方机器人</span></label>
-                        </div>
-                        <div class="settings-grid-2" style="margin-top:12px;">
-                            <button class="btn btn-primary" onclick="bgiSaveOfficial()"><i class="fas fa-save"></i> 保存官方机器人配置</button>
-                            <button class="btn btn-secondary" onclick="bgiTestOfficial()"><i class="fas fa-paper-plane"></i> 发送测试消息</button>
-                            <button class="btn btn-secondary" onclick="bgiLoadOfficial()"><i class="fas fa-sync-alt"></i> 刷新状态</button>
-                            <button class="btn btn-secondary" onclick="bgiLoadOfficialMessages()"><i class="fas fa-inbox"></i> 查看入站消息</button>
-                        </div>
-                        <div class="settings-grid-2" style="margin-top:12px;">
-                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-ws-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用消息接收（WebSocket）</span></label>
-                            <button class="btn btn-secondary" onclick="bgiToggleWs(true)"><i class="fas fa-plug"></i> 启动接收</button>
-                            <button class="btn btn-secondary" onclick="bgiToggleWs(false)"><i class="fas fa-stop"></i> 停止接收</button>
-                            <button class="btn btn-secondary" onclick="bgiRestartGateway()"><i class="fas fa-redo"></i> 重启网关</button>
-                            <button class="btn btn-secondary" onclick="bgiValidateOfficial()"><i class="fas fa-shield-alt"></i> 校验凭据</button>
-                        </div>
-                        <div class="settings-grid-2" style="margin-top:12px;">
-                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-command-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用命令系统</span></label>
-                            <div>
-                                <div class="toggle-label">命令前缀</div>
-                                <input type="text" id="bgi-qo-command-prefix" class="input-lg" placeholder="bgi">
-                            </div>
-                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-auto-bind"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">自动记录 openid（收到消息即绑定）</span></label>
-                            <button class="btn btn-secondary" onclick="bgiAutoTarget()"><i class="fas fa-crosshairs"></i> 自动获取 OpenID</button>
-                            <button class="btn btn-secondary" onclick="bgiLoadOfficialCommands()"><i class="fas fa-terminal"></i> 查看命令记录</button>
-                        </div>
-                        <div class="settings-grid-2" style="margin-top:12px;">
-                            <div>
-                                <div class="toggle-label">允许的群（group_openid，逗号分隔）</div>
-                                <input type="text" id="bgi-qo-allowed-groups" class="input-lg" placeholder="留空则拒绝启动/停止类命令">
-                            </div>
-                            <div>
-                                <div class="toggle-label">允许的用户（user_openid，逗号分隔）</div>
-                                <input type="text" id="bgi-qo-allowed-users" class="input-lg" placeholder="留空则拒绝启动/停止类命令">
-                            </div>
-                        </div>
-                        <div class="form-tips" style="margin-top:6px;">
-                            只读命令（bgi状态 / bgi帮助）不受限制；启动、停止、一条龙、兜底、取消关机等需要先填写允许的群或用户。
-                        </div>
-                        <div class="form-tips" style="margin-top:6px;">
-                            QQ 内可用：bgi状态 / bgi启动 [normal|onedragon|groups|task_progress] / bgi一条龙 [配置名] / bgi配置组 组名1,组名2 / bgi停止 / bgi兜底 / bgi取消关机 / bgi定时 / bgi备份 / bgi重启
-                        </div>
-                        <div id="bgi-official-status" class="form-tips" style="margin-top:8px;"></div>
-                        <div id="bgi-qo-messages" class="form-tips" style="margin-top:4px;"></div>
+                        <button class="btn btn-primary" onclick="hideSettings();switchView('qq')">
+                            <i class="fas fa-external-link-alt"></i> 打开 QQ 平台管控
+                        </button>
 
                                             </div>
 
@@ -3446,278 +3382,121 @@
                     </div>
                 </div>
 
-                <!-- QQ 平台管控视图 -->
+                <!-- QQ 平台管控视图（官方机器人） -->
                 <div id="qq-view" class="view">
                     <div class="view-header">
                         <h2><i class="fab fa-qq"></i> QQ 平台管控</h2>
                         <div class="view-actions">
                             <button class="btn btn-sm qq-tab-btn active" data-qq-tab="status" onclick="qqSwitchTab('status')"><i class="fas fa-signal"></i> 状态</button>
                             <button class="btn btn-sm qq-tab-btn" data-qq-tab="config" onclick="qqSwitchTab('config')"><i class="fas fa-cog"></i> 接入配置</button>
-                            <button class="btn btn-sm qq-tab-btn" data-qq-tab="permission" onclick="qqSwitchTab('permission')"><i class="fas fa-user-shield"></i> 权限管控</button>
-                            <button class="btn btn-sm qq-tab-btn" data-qq-tab="groups" onclick="qqSwitchTab('groups')"><i class="fas fa-users"></i> 群聊管控</button>
-                            <button class="btn btn-sm qq-tab-btn" data-qq-tab="users" onclick="qqSwitchTab('users')"><i class="fas fa-address-book"></i> 用户管理</button>
+                            <button class="btn btn-sm qq-tab-btn" data-qq-tab="logs" onclick="qqSwitchTab('logs')"><i class="fas fa-terminal"></i> 消息与命令</button>
                             <button class="btn btn-sm" onclick="switchView('chat')"><i class="fas fa-arrow-left"></i> 返回</button>
                         </div>
                     </div>
 
-                    <!-- 状态 -->
                     <div id="qq-tab-status" class="qq-tab-content">
                         <div class="settings-section">
-                            <h3><i class="fas fa-signal"></i> 连接状态</h3>
+                            <h3><i class="fas fa-signal"></i> 官方机器人状态</h3>
                             <div class="form-tips" style="margin-bottom:10px;">
-                                通过正向 WebSocket 连接 NapCat（OneBot 11），应用启动时不会自动连接，请手动点击「启动」接入。
+                                走 QQ 开放平台官方接口，不依赖 NapCat / OneBot。填好 AppID / AppSecret 后点「启动接收」。
                             </div>
-                            <div id="qq-status-card" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;background:rgba(255,255,255,.02);line-height:1.9;">
-                                <div style="color:#6b7280;font-size:13px;">正在读取状态…</div>
-                            </div>
+                            <div id="bgi-official-status" class="form-tips" style="line-height:1.9;"></div>
                             <div class="settings-grid-2" style="margin-top:12px;">
-                                <button class="btn btn-primary" onclick="qqStart()"><i class="fas fa-play"></i> 启动</button>
-                                <button class="btn btn-secondary" onclick="qqStop()"><i class="fas fa-stop"></i> 停止</button>
-                                <button class="btn btn-secondary" onclick="qqRestart()"><i class="fas fa-sync-alt"></i> 重启并应用配置</button>
-                                <button class="btn btn-secondary" onclick="qqRefreshStatus()"><i class="fas fa-redo-alt"></i> 刷新状态</button>
-                            </div>
-                        </div>
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-chart-line"></i> 运行统计</div>
-                            <div id="qq-stats-card" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;background:rgba(255,255,255,.02);line-height:1.9;">
-                                <div style="color:#6b7280;font-size:13px;">尚未读取。</div>
-                            </div>
-                        </div>
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-users"></i> Presence（好友 / 群）</div>
-                            <div id="qq-presence" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;background:rgba(255,255,255,.02);line-height:1.9;">
-                                <div style="color:#6b7280;font-size:13px;">尚未读取，请先启动并刷新。</div>
-                            </div>
-                        </div>
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-history"></i> 最近事件</div>
-                            <div id="qq-recent-events" style="border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;background:rgba(255,255,255,.02);line-height:1.9;">
-                                <div style="color:#6b7280;font-size:13px;">暂无事件。</div>
+                                <button class="btn btn-primary" onclick="bgiLoadOfficial()"><i class="fas fa-sync-alt"></i> 刷新状态</button>
+                                <button class="btn btn-secondary" onclick="bgiValidateOfficial()"><i class="fas fa-shield-alt"></i> 校验凭据</button>
+                                <button class="btn btn-secondary" onclick="bgiToggleWs(true)"><i class="fas fa-plug"></i> 启动接收</button>
+                                <button class="btn btn-secondary" onclick="bgiToggleWs(false)"><i class="fas fa-stop"></i> 停止接收</button>
+                                <button class="btn btn-secondary" onclick="bgiRestartGateway()"><i class="fas fa-redo"></i> 重启网关</button>
+                                <button class="btn btn-secondary" onclick="bgiTestOfficial()"><i class="fas fa-paper-plane"></i> 发送测试消息</button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- 接入配置 -->
                     <div id="qq-tab-config" class="qq-tab-content hidden">
                         <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-cog"></i> 接入配置</div>
-                            <div class="form-group">
-                                <label style="display:flex;align-items:center;gap:8px;">
-                                    <input type="checkbox" id="qq-enabled"> 启用 QQ 平台接入
-                                </label>
-                                <div class="form-tips">本项仅保存启用偏好，应用启动时不会自动连接；请到「状态」页点击「启动」手动接入。</div>
-                            </div>
-                            <div class="settings-grid-2">
-                                <div class="form-group">
-                                    <label for="qq-ws-url">WebSocket 地址</label>
-                                    <input type="text" id="qq-ws-url" class="input-lg" placeholder="ws://127.0.0.1:3001">
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-access-token">访问令牌 (Access Token)</label>
-                                    <input type="password" id="qq-access-token" class="input-lg" placeholder="留空则无鉴权" autocomplete="off">
-                                    <div class="form-tips">对应 NapCat 的访问令牌，为空时不校验。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-self-id">机器人 QQ 号</label>
-                                    <input type="text" id="qq-self-id" class="input-lg" placeholder="如 10001">
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-wake-prefixes">命令触发前缀</label>
-                                    <input type="text" id="qq-wake-prefixes" class="input-lg" placeholder="/, !">
-                                    <div class="form-tips">多个前缀用逗号或空格分隔。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-group-mode">群聊回应模式</label>
-                                    <select id="qq-group-mode" class="input-lg">
-                                        <option value="all">全部消息都回应</option>
-                                        <option value="at_or_command">仅 @ 或命令才回应</option>
-                                        <option value="command">仅命令前缀回应</option>
-                                    </select>
-                                </div>
-                                <div class="form-group" style="display:flex;align-items:center;padding-top:26px;">
-                                    <label style="display:flex;align-items:center;gap:8px;">
-                                        <input type="checkbox" id="qq-owner-llm"> 仅“主人”对话调用 LLM
-                                    </label>
-                                    <div class="form-tips" style="margin-left:8px;">开启后 QQ 上仅超级管理员（主人）才会触发 AI/agent 对话，其他用户只走插件命令，不会再随机调用大模型。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-plugin-perm">插件系统使用权限</label>
-                                    <select id="qq-plugin-perm" class="input-lg">
-                                        <option value="all">允许所有人使用插件系统</option>
-                                        <option value="master">仅“主人”可使用插件系统</option>
-                                        <option value="whitelist">仅“主人”和白名单可用插件系统</option>
-                                    </select>
-                                    <div class="form-tips">控制谁能通过 QQ 触发插件与命令（不影响自然对话）。选“仅主人”时非主人不会命中任何 / 命令。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-max-chars">单条消息长度上限</label>
-                                    <input type="number" id="qq-max-chars" class="input-lg" min="50" max="2000">
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-call-timeout">API 调用超时(秒)</label>
-                                    <input type="number" id="qq-call-timeout" class="input-lg" min="1" max="120">
-                                </div>
-                            </div>
+                            <div class="settings-section-title"><i class="fab fa-qq"></i> QQ 官方机器人（开放平台）</div>
+                        <div class="form-tips" style="margin-bottom:10px;">
+                            AppID / AppSecret 来自 QQ 开放平台。目标 ID 可以留空：先让目标 QQ 给机器人发一条消息（群聊需 @机器人），
+                            系统会自动记录 openid 并用于 BetterGI 推送；也可以手动填入 user_openid / group_openid 固定目标。
                         </div>
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-tachometer-alt"></i> 发送限速（防封号）</div>
-                            <div class="settings-grid-2">
-                                <div class="form-group">
-                                    <label for="qq-min-interval">发送最小间隔(秒)</label>
-                                    <input type="number" id="qq-min-interval" class="input-lg" min="0.3" max="60" step="0.1">
-                                    <div class="form-tips">任意两条消息之间的最小间隔，防止快速连发触发风控。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-max-per-min">每分钟最大发送条数</label>
-                                    <input type="number" id="qq-max-per-min" class="input-lg" min="1" max="300">
-                                    <div class="form-tips">超过上限会自动等待 30 秒再继续，降低封号风险。</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-bell"></i> 上线问候</div>
-                            <div class="form-group">
-                                <label style="display:flex;align-items:center;gap:8px;">
-                                    <input type="checkbox" id="qq-greet-on"> 连接成功时上线问候
-                                </label>
-                            </div>
-                            <div class="form-group" style="margin-top:8px;">
-                                <label for="qq-greet-text">上线问候语</label>
-                                <input type="text" id="qq-greet-text" class="input-lg" placeholder="芙宁娜已登台，有事唤本神便是。">
-                            </div>
-                            <div class="settings-grid-2" style="margin-top:14px;">
-                                <button class="btn btn-primary" onclick="qqSaveConfig()"><i class="fas fa-save"></i> 保存配置并应用</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 权限管控 -->
-                    <div id="qq-tab-permission" class="qq-tab-content hidden">
-                        <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-user-cog"></i> 权限模式</div>
-                            <div class="form-tips" style="margin-bottom:10px;">
-                                参照 AstrBot 权限体系：<b>master</b>（主人）&gt; <b>admin</b>（管理员）&gt; <b>whitelist</b>（白名单）&gt; <b>none</b>（普通用户）。
-                                默认模式为「白名单 @ 后回复」——只有白名单/管理员/主人在群内 @ 机器人才会回应，私聊同样按白名单判定。
-                            </div>
-                            <div class="settings-grid-2">
-                                <div class="form-group">
-                                    <label for="qq-master-id">主人 QQ 号 (Master)</label>
-                                    <input type="text" id="qq-master-id" class="input-lg" placeholder="拥有最高权限的 QQ 号">
-                                    <div class="form-tips">主人永远拥有所有权限，且可执行 /qq_* 管理命令。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-access-mode">访问模式</label>
-                                    <select id="qq-access-mode" class="input-lg">
-                                        <option value="whitelist_at_only">白名单 @ 后回复（默认）</option>
-                                        <option value="whitelist">仅白名单用户可触发</option>
-                                        <option value="admins_only">仅管理员可触发</option>
-                                        <option value="all">所有人可触发</option>
-                                    </select>
-                                    <div class="form-tips">「白名单 @ 后回复」= 白名单/管理员/主人触发，且群内需 @ 机器人。</div>
-                                </div>
-                                <div class="form-group">
-                                    <label for="qq-permission-reply">无权限时的回应</label>
-                                    <select id="qq-permission-reply" class="input-lg">
-                                        <option value="ignore">静默忽略</option>
-                                        <option value="notify">提示一次（带冷却）</option>
-                                    </select>
-                                </div>
-                                <div class="form-group" style="display:flex;gap:20px;align-items:center;padding-top:26px;">
-                                    <label style="display:flex;align-items:center;gap:6px;">
-                                        <input type="checkbox" id="qq-private-enabled"> 响应私聊
-                                    </label>
-                                    <label style="display:flex;align-items:center;gap:6px;">
-                                        <input type="checkbox" id="qq-group-enabled"> 响应群聊
-                                    </label>
-                                </div>
-                            </div>
-                            <div class="settings-grid-2" style="margin-top:12px;">
-                                <button class="btn btn-primary" onclick="qqSavePermission()"><i class="fas fa-save"></i> 保存权限模式</button>
-                                <button class="btn btn-secondary" onclick="qqLoadPermission()"><i class="fas fa-redo-alt"></i> 刷新</button>
-                            </div>
-                        </div>
-
-                        <div class="settings-grid-2" style="margin-top:14px;">
-                            <div class="settings-section">
-                                <div class="settings-section-title"><i class="fas fa-user-tie"></i> 管理员</div>
-                                <div style="display:flex;gap:8px;margin-bottom:8px;">
-                                    <input type="text" id="qq-admin-input" class="input-lg" placeholder="QQ 号" style="flex:1;">
-                                    <button class="btn btn-secondary" onclick="qqPermListAction('admins_id','add')"><i class="fas fa-plus"></i></button>
-                                </div>
-                                <div id="qq-admins-list" class="qq-tag-list"><span style="color:#9ca3af;font-size:13px;">加载中…</span></div>
-                            </div>
-                            <div class="settings-section">
-                                <div class="settings-section-title"><i class="fas fa-user-check"></i> 白名单</div>
-                                <div style="display:flex;gap:8px;margin-bottom:8px;">
-                                    <input type="text" id="qq-whitelist-input" class="input-lg" placeholder="QQ 号" style="flex:1;">
-                                    <button class="btn btn-secondary" onclick="qqPermListAction('whitelist','add')"><i class="fas fa-plus"></i></button>
-                                </div>
-                                <div id="qq-whitelist-list" class="qq-tag-list"><span style="color:#9ca3af;font-size:13px;">加载中…</span></div>
-                            </div>
-                            <div class="settings-section">
-                                <div class="settings-section-title"><i class="fas fa-user-slash"></i> 黑名单</div>
-                                <div style="display:flex;gap:8px;margin-bottom:8px;">
-                                    <input type="text" id="qq-blacklist-input" class="input-lg" placeholder="QQ 号" style="flex:1;">
-                                    <button class="btn btn-secondary" onclick="qqPermListAction('blacklist','add')"><i class="fas fa-plus"></i></button>
-                                </div>
-                                <div id="qq-blacklist-list" class="qq-tag-list"><span style="color:#9ca3af;font-size:13px;">加载中…</span></div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 群聊管控 -->
-                    <div id="qq-tab-groups" class="qq-tab-content hidden">
                         <div class="settings-grid-2">
-                            <div class="settings-section">
-                                <div class="settings-section-title"><i class="fas fa-ban"></i> 屏蔽的群</div>
-                                <div class="form-tips" style="margin-bottom:8px;">被屏蔽的群内消息将被完全忽略。</div>
-                                <div style="display:flex;gap:8px;margin-bottom:8px;">
-                                    <input type="text" id="qq-blocked-input" class="input-lg" placeholder="群号" style="flex:1;">
-                                    <button class="btn btn-secondary" onclick="qqPermListAction('blocked_groups','add')"><i class="fas fa-plus"></i></button>
-                                </div>
-                                <div id="qq-blocked-list" class="qq-tag-list"><span style="color:#9ca3af;font-size:13px;">加载中…</span></div>
+                            <div>
+                                <div class="toggle-label">AppID</div>
+                                <input type="text" id="bgi-qo-appid" class="input-lg" placeholder="机器人 AppID">
                             </div>
-                            <div class="settings-section">
-                                <div class="settings-section-title"><i class="fas fa-check-circle"></i> 仅允许的群</div>
-                                <div class="form-tips" style="margin-bottom:8px;">非空时仅这些群内的消息会被响应；留空表示不限制。</div>
-                                <div style="display:flex;gap:8px;margin-bottom:8px;">
-                                    <input type="text" id="qq-allowed-input" class="input-lg" placeholder="群号" style="flex:1;">
-                                    <button class="btn btn-secondary" onclick="qqPermListAction('allowed_groups','add')"><i class="fas fa-plus"></i></button>
-                                </div>
-                                <div id="qq-allowed-list" class="qq-tag-list"><span style="color:#9ca3af;font-size:13px;">加载中…</span></div>
+                            <div>
+                                <div class="toggle-label">AppSecret</div>
+                                <input type="password" id="bgi-qo-secret" class="input-lg" placeholder="留空则不修改" autocomplete="off">
+                                <div class="form-tips" style="margin-top:4px;">加密保存、保存后不回显；改完密钥点本区块或页面底部「保存配置」都会写入。</div>
+                            </div>
+                            <div>
+                                <div class="toggle-label">目标类型</div>
+                                <select id="bgi-qo-target-type" class="input-lg">
+                                    <option value="group">群（group_openid）</option>
+                                    <option value="user">用户（user_openid）</option>
+                                    <option value="channel">频道（channel_id）</option>
+                                </select>
+                            </div>
+                            <div>
+                                <div class="toggle-label">目标 ID</div>
+                                <input type="text" id="bgi-qo-target-id" class="input-lg" placeholder="留空=自动（最近一次入站会话），或填 user_openid / group_openid">
+                            </div>
+                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用官方机器人</span></label>
+                            <label class="bgi-switch"><input type="checkbox" id="bgi-notify-official"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">BetterGI 事件也推送到官方机器人</span></label>
+                        </div>
+                        <div class="settings-grid-2" style="margin-top:12px;">
+                            <button class="btn btn-primary" onclick="bgiSaveOfficial()"><i class="fas fa-save"></i> 保存官方机器人配置</button>
+                            <button class="btn btn-secondary" onclick="bgiTestOfficial()"><i class="fas fa-paper-plane"></i> 发送测试消息</button>
+                            <button class="btn btn-secondary" onclick="bgiLoadOfficial()"><i class="fas fa-sync-alt"></i> 刷新状态</button>
+                            <button class="btn btn-secondary" onclick="bgiLoadOfficialMessages()"><i class="fas fa-inbox"></i> 查看入站消息</button>
+                        </div>
+                        <div class="settings-grid-2" style="margin-top:12px;">
+                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-ws-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用消息接收（WebSocket）</span></label>
+                            <button class="btn btn-secondary" onclick="bgiToggleWs(true)"><i class="fas fa-plug"></i> 启动接收</button>
+                            <button class="btn btn-secondary" onclick="bgiToggleWs(false)"><i class="fas fa-stop"></i> 停止接收</button>
+                            <button class="btn btn-secondary" onclick="bgiRestartGateway()"><i class="fas fa-redo"></i> 重启网关</button>
+                            <button class="btn btn-secondary" onclick="bgiValidateOfficial()"><i class="fas fa-shield-alt"></i> 校验凭据</button>
+                        </div>
+                        <div class="settings-grid-2" style="margin-top:12px;">
+                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-command-enabled"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">启用命令系统</span></label>
+                            <div>
+                                <div class="toggle-label">命令前缀</div>
+                                <input type="text" id="bgi-qo-command-prefix" class="input-lg" placeholder="bgi">
+                            </div>
+                            <label class="bgi-switch"><input type="checkbox" id="bgi-qo-auto-bind"><span class="bgi-switch-track"><span class="bgi-switch-knob"></span></span><span class="bgi-switch-text">自动记录 openid（收到消息即绑定）</span></label>
+                            <button class="btn btn-secondary" onclick="bgiAutoTarget()"><i class="fas fa-crosshairs"></i> 自动获取 OpenID</button>
+                            <button class="btn btn-secondary" onclick="bgiLoadOfficialCommands()"><i class="fas fa-terminal"></i> 查看命令记录</button>
+                        </div>
+                        <div class="settings-grid-2" style="margin-top:12px;">
+                            <div>
+                                <div class="toggle-label">允许的群（group_openid，逗号分隔）</div>
+                                <input type="text" id="bgi-qo-allowed-groups" class="input-lg" placeholder="留空则拒绝启动/停止类命令">
+                            </div>
+                            <div>
+                                <div class="toggle-label">允许的用户（user_openid，逗号分隔）</div>
+                                <input type="text" id="bgi-qo-allowed-users" class="input-lg" placeholder="留空则拒绝启动/停止类命令">
                             </div>
                         </div>
-                        <div class="settings-section" style="margin-top:14px;">
-                            <div class="settings-section-title"><i class="fas fa-users"></i> 当前群列表</div>
-                            <div class="form-tips" style="margin-bottom:8px;">可快速屏蔽 / 放行群。在线时自动拉取，状态页「刷新状态」可手动同步。</div>
-                            <div id="qq-groups-list" style="line-height:1.8;">
-                                <div style="color:#6b7280;font-size:13px;">加载中…</div>
-                            </div>
+                        <div class="form-tips" style="margin-top:6px;">
+                            只读命令（bgi状态 / bgi帮助）不受限制；启动、停止、一条龙、兜底、取消关机等需要先填写允许的群或用户。
+                        </div>
+                        <div class="form-tips" style="margin-top:6px;">
+                            QQ 内可用：bgi状态 / bgi启动 [normal|onedragon|groups|task_progress] / bgi一条龙 [配置名] / bgi配置组 组名1,组名2 / bgi停止 / bgi兜底 / bgi取消关机 / bgi定时 / bgi备份 / bgi重启
+                        </div>
+</div>
                         </div>
                     </div>
 
-                    <!-- 用户管理 -->
-                    <div id="qq-tab-users" class="qq-tab-content hidden">
+                    <div id="qq-tab-logs" class="qq-tab-content hidden">
                         <div class="settings-section">
-                            <div class="settings-section-title"><i class="fas fa-file-import"></i> 批量导入</div>
-                            <div class="form-tips" style="margin-bottom:8px;">粘贴多个 QQ 号（每行一个或逗号分隔），批量加入指定列表。</div>
-                            <div style="display:flex;gap:8px;align-items:flex-start;">
-                                <textarea id="qq-batch-input" class="textarea-lg" rows="3" style="flex:1;" placeholder="10001, 10002&#10;10003"></textarea>
-                                <div style="display:flex;flex-direction:column;gap:8px;min-width:130px;">
-                                    <select id="qq-batch-field" class="input-lg">
-                                        <option value="whitelist">白名单</option>
-                                        <option value="admins_id">管理员</option>
-                                        <option value="blacklist">黑名单</option>
-                                    </select>
-                                    <button class="btn btn-primary" onclick="qqBatchImport()"><i class="fas fa-download"></i> 导入</button>
-                                </div>
-                            </div>
+                            <h3><i class="fas fa-inbox"></i> 入站消息</h3>
+                            <div id="bgi-qo-messages" class="form-tips" style="line-height:1.8;">尚未加载。</div>
+                            <button class="btn btn-secondary" style="margin-top:10px;" onclick="bgiLoadOfficialMessages()"><i class="fas fa-sync"></i> 刷新消息</button>
                         </div>
                         <div class="settings-section" style="margin-top:14px;">
-                            <div class="settings-section-title"><i class="fas fa-address-book"></i> 好友列表（在线时自动拉取）</div>
-                            <div id="qq-users-list" style="line-height:1.8;">
-                                <div style="color:#6b7280;font-size:13px;">加载中…</div>
-                            </div>
+                            <h3><i class="fas fa-terminal"></i> 命令记录</h3>
+                            <div id="bgi-qo-commands" class="form-tips" style="line-height:1.8;">尚未加载。</div>
+                            <button class="btn btn-secondary" style="margin-top:10px;" onclick="bgiLoadOfficialCommands()"><i class="fas fa-sync"></i> 刷新命令</button>
                         </div>
                     </div>
                 </div>
@@ -4842,13 +4621,13 @@
                             <div class="settings-section">
                                 <h3><i class="fab fa-qq"></i> QQ 平台连接管控</h3>
                                 <div class="form-tips" style="margin-bottom: 12px;">
-                                    连接状态、接入配置、权限（白名单/管理员/黑名单）、群聊管控与用户管理已整合为独立的「QQ 平台管控」页面。
+                                    NapCat / OneBot 已下线；官方 QQ 机器人的配置、接收与命令记录都在独立的「QQ 平台管控」页面。
                                 </div>
                                 <div style="display:flex;align-items:center;gap:12px;padding:16px;border:1px solid #e5e7eb;border-radius:12px;background:rgba(255,255,255,.02);">
                                     <i class="fab fa-qq" style="font-size:26px;color:#12b7f5;"></i>
                                     <div style="flex:1;line-height:1.7;">
                                         <b>QQ 平台管控中心</b>
-                                        <div style="color:#6b7280;font-size:13px;">启动/停止 NapCat 连接 · 权限模式 · 白名单 @ 后回复 · 群聊管控 · 好友管理 · 批量导入</div>
+                                        <div style="color:#6b7280;font-size:13px;">官方机器人配置 · AppID/AppSecret · 消息接收 · 目标 openid · 命令与权限</div>
                                     </div>
                                     <button class="btn btn-primary" onclick="hideSettings();switchView('qq')">
                                         <i class="fas fa-external-link-alt"></i> 打开管控页面
@@ -5305,7 +5084,7 @@
     </div>
 
     <script src="/static/vendor/mermaid/mermaid.min.js?v=20261115mmd"></script>
-    <script src="/static/js/app.js?v=20261204pair2"></script>
+    <script src="/static/js/app.js?v=20261204qqoff"></script>
 
     <!-- 通用对话框 -->
     <div class="dialog-overlay" id="dialog-overlay" onclick="closeDialog(event)">

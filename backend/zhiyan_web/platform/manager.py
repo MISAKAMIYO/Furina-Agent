@@ -24,7 +24,51 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
-from .onebot_client import OneBotClient, build_media_segment, path_to_qq_file
+# ── NapCat（OneBot 11）支持已移除 ──────────────────────────────
+# NapCat 已被平台封杀，本程序不再内置 OneBot 连接能力。
+# 这里保留同名符号，避免其它模块 import 失败；任何连接/发送都会明确报错。
+class OneBotClient:  # pragma: no cover - 兼容占位
+    """已弃用：NapCat 连接已移除，不再提供任何能力。"""
+
+    def __init__(self, *args, **kwargs):
+        self.running = False
+        self.connected = False
+        self.last_error = "NapCat 连接已移除"
+
+    async def start(self):
+        raise RuntimeError("NapCat 连接已移除，请改用官方 QQ 机器人")
+
+    async def stop(self):
+        return None
+
+    async def call_api(self, *args, **kwargs):
+        raise RuntimeError("NapCat 连接已移除，请改用官方 QQ 机器人")
+
+
+def build_media_segment(media_type: str, file: str, **extra) -> Dict[str, Any]:
+    """构建消息段（保留给官方机器人/插件使用）。"""
+    data: Dict[str, Any] = {"file": file}
+    data.update(extra or {})
+    return {"type": media_type, "data": data}
+
+
+def path_to_qq_file(file: str) -> str:
+    """把本地路径规整为正斜杠绝对路径。"""
+    import os as _os
+
+    s = (file or "").strip()
+    if not s:
+        return s
+    if s.startswith(("http://", "https://", "base64://")):
+        return s
+    if s.startswith("file://"):
+        from urllib.parse import unquote
+
+        return unquote(s[len("file://"):]).replace("\\", "/")
+    try:
+        return _os.path.abspath(s).replace("\\", "/")
+    except Exception:
+        return s.replace("\\", "/")
 from .qq_event import QQMessageEvent, QQMessageEventAdapter
 from .permission import (
     check_access,
