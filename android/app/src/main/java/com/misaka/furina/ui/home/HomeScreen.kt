@@ -124,29 +124,40 @@ private fun ConversationsTab(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
 
+    suspend fun fetch(): List<ImConv> = withContext(Dispatchers.IO) {
+        val arr = Api.imConversations()
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            ImConv(
+                o.optString("id"),
+                o.optString("peer"),
+                o.optString("peer_name", o.optString("title", "对话")),
+                o.optString("last_message"),
+                (o.optDouble("last_ts", 0.0) * 1000).toLong()
+            )
+        }
+    }
+
     fun load() {
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val arr = Api.imConversations()
-                    (0 until arr.length()).map { i ->
-                        val o = arr.getJSONObject(i)
-                        ImConv(
-                            o.optString("id"),
-                            o.optString("peer"),
-                            o.optString("peer_name", o.optString("title", "对话")),
-                            o.optString("last_message"),
-                            (o.optDouble("last_ts", 0.0) * 1000).toLong()
-                        )
-                    }
-                }
-            }.onSuccess { items = it; loading = false; error = "" }
+            runCatching { fetch() }
+                .onSuccess { items = it; loading = false; error = "" }
                 .onFailure { error = it.message ?: "加载失败"; loading = false }
         }
     }
 
     LaunchedEffect(connVersion) {
-        if (AppContainer.isPaired) load() else { loading = false; items = emptyList() }
+        if (!AppContainer.isPaired) {
+            loading = false
+            items = emptyList()
+            return@LaunchedEffect
+        }
+        load()
+        // 每 5 秒静默刷新一次（新消息/新会话）
+        while (true) {
+            kotlinx.coroutines.delay(5000)
+            runCatching { fetch() }.onSuccess { items = it; error = "" }
+        }
     }
 
     if (!AppContainer.isPaired) {

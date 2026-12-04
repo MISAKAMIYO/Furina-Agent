@@ -60,13 +60,62 @@ def _client_is_local(request: Request) -> bool:
 
 
 # ── 配对 ────────────────────────────────────────────────────────────
+def _lan_ip() -> str:
+    """尽力取本机局域网 IP；取不到就用 127.0.0.1。"""
+    import socket as _socket
+
+    for target in ("8.8.8.8", "1.1.1.1", "223.5.5.5"):
+        try:
+            with _socket.socket(_socket.AF_INET, _socket.SOCK_DGRAM) as s:
+                s.connect((target, 80))
+                ip = s.getsockname()[0]
+                if ip and not ip.startswith("127."):
+                    return ip
+        except Exception:
+            continue
+    try:
+        return _socket.gethostbyname(_socket.gethostname())
+    except Exception:
+        return "127.0.0.1"
+
+
 @router.post("/pair/code")
 async def create_pair_code(request: Request):
     """电脑端生成一次性配对码（只允许本机调用，手机不能自己给自己发码）。"""
     if not _client_is_local(request):
         raise HTTPException(status_code=403, detail="只允许本机生成配对码")
     result = get_store().new_pair_code()
-    return {"status": "success", **result}
+    port = 58370
+    try:
+        port = int(request.url.port or 58370)
+    except Exception:
+        pass
+    lan = _lan_ip()
+    return {
+        "status": "success",
+        **result,
+        "host": lan,
+        "port": port,
+        "qr": f"furina://pair?host={lan}&port={port}&code={result['code']}",
+        "tips": "手机与电脑同一 Wi-Fi 即可；跨网络请用 Tailscale 的 100.x 地址手动填。",
+    }
+
+
+# ── 本机管理接口（给电脑端设置页用，不需要设备 token） ─────────
+@router.get("/devices/admin")
+async def admin_devices(request: Request):
+    if not _client_is_local(request):
+        raise HTTPException(status_code=403, detail="只允许本机查看")
+    return {"status": "success", "items": get_store().list_devices()}
+
+
+@router.delete("/devices/admin/{device_id}")
+async def admin_revoke(request: Request, device_id: str):
+    if not _client_is_local(request):
+        raise HTTPException(status_code=403, detail="只允许本机操作")
+    if not get_store().revoke(device_id):
+        raise HTTPException(status_code=404, detail="设备不存在")
+    return {"status": "success", "revoked": device_id}
 
 
 @router.get("/ping")

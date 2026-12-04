@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Furina Agent Web</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=20261122uifix1">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261204mobile">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" id="hljs-theme">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -3767,6 +3767,9 @@
                         <button class="settings-nav-btn" data-tab="advanced" onclick="switchSettingsTab('advanced')">
                             <i class="fas fa-code"></i> 高级配置
                         </button>
+                        <button class="settings-nav-btn" data-tab="mobile" onclick="switchSettingsTab('mobile'); mobileLoadDevices()">
+                            <i class="fas fa-mobile-screen"></i> 手机端
+                        </button>
                         <button class="settings-nav-btn" data-tab="qq" onclick="switchSettingsTab('qq')">
                             <i class="fas fa-comments"></i> QQ 平台
                         </button>
@@ -4515,6 +4518,33 @@
                         </div>
                         
                         <!-- ===== 高级配置（JSON 编辑器） ===== -->
+                        <div id="settings-tab-mobile" class="settings-tab-content">
+                            <div class="settings-section">
+                                <div class="settings-section-title"><i class="fas fa-mobile-screen"></i> 连接手机端</div>
+                                <div class="form-tips" style="margin-bottom:12px;">
+                                    点「生成配对码」后，用手机端「我 → 连接电脑」扫码或手填 6 位码。
+                                    手机与电脑在同一 Wi-Fi 即可；跨网络请让手机走 Tailscale 的 100.x 地址。
+                                    配对码 5 分钟内有效、只能用一次。
+                                </div>
+                                <div class="settings-grid-2">
+                                    <button class="btn btn-primary" onclick="mobileGenerateCode()">
+                                        <i class="fas fa-qrcode"></i> 生成配对码
+                                    </button>
+                                    <button class="btn btn-secondary" onclick="mobileLoadDevices()">
+                                        <i class="fas fa-rotate"></i> 刷新已连接设备
+                                    </button>
+                                </div>
+                                <div id="mobile-pair-box" style="margin-top:14px;display:none;">
+                                    <div id="mobile-pair-code" style="font-size:34px;font-weight:700;letter-spacing:.2em;margin:6px 0;"></div>
+                                    <div id="mobile-pair-addr" class="form-tips"></div>
+                                    <div id="mobile-pair-qr" style="margin-top:10px;background:#fff;padding:8px;border-radius:10px;display:inline-block;"></div>
+                                    <div id="mobile-pair-tips" class="form-tips" style="margin-top:8px;"></div>
+                                </div>
+                                <div class="settings-section-title" style="margin-top:20px;"><i class="fas fa-list"></i> 已配对设备</div>
+                                <div id="mobile-device-list" class="form-tips">尚未加载。</div>
+                            </div>
+                        </div>
+
                         <div id="settings-tab-advanced" class="settings-tab-content">
                             <div class="settings-section">
                                 <h3>Agent 配置</h3>
@@ -5275,7 +5305,7 @@
     </div>
 
     <script src="/static/vendor/mermaid/mermaid.min.js?v=20261115mmd"></script>
-    <script src="/static/js/app.js?v=20261122uifix1"></script>
+    <script src="/static/js/app.js?v=20261204mobile"></script>
 
     <!-- 通用对话框 -->
     <div class="dialog-overlay" id="dialog-overlay" onclick="closeDialog(event)">

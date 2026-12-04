@@ -28,16 +28,19 @@ import com.misaka.furina.ui.theme.FurinaTheme
 
 class MainActivity : ComponentActivity() {
     private val openSession = androidx.compose.runtime.mutableStateOf<String?>(null)
+    private val openIm = androidx.compose.runtime.mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         openSession.value = intent.getStringExtra("open_session_id")
+        openIm.value = intent.getStringExtra("open_im_id")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         openSession.value = intent?.getStringExtra("open_session_id")
+        openIm.value = intent?.getStringExtra("open_im_id")
         setContent {
             FurinaTheme {
                 val ctx = LocalContext.current
@@ -60,7 +63,9 @@ class MainActivity : ComponentActivity() {
                 }
                 FurinaNavHost(
                     openSessionId = openSession.value,
-                    onSessionOpened = { openSession.value = null }
+                    onSessionOpened = { openSession.value = null },
+                    openImId = openIm.value,
+                    onImOpened = { openIm.value = null }
                 )
             }
         }
@@ -68,9 +73,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> Unit = {}) {
+private fun FurinaNavHost(
+    openSessionId: String? = null,
+    onSessionOpened: () -> Unit = {},
+    openImId: String? = null,
+    onImOpened: () -> Unit = {}
+) {
     val nav = rememberNavController()
     val start = "home"
+
+    LaunchedEffect(openImId) {
+        if (!openImId.isNullOrBlank() && AppContainer.isPaired) {
+            nav.navigate("imchat/$openImId?title=${Uri.encode("对话")}") { launchSingleTop = true }
+            onImOpened()
+        }
+    }
 
     LaunchedEffect(openSessionId) {
         if (!openSessionId.isNullOrBlank() && AppContainer.isPaired) {

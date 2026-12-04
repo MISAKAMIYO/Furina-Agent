@@ -129,6 +129,19 @@ class EventService : Service() {
                 obj.optString("body", ""),
                 NotifyCenter.CH_UPDATE
             )
+            "message.new" -> {
+                val msg = obj.optJSONObject("message")
+                val sender = msg?.optString("sender").orEmpty()
+                if (sender.isNotBlank() && sender != AppContainer.prefs.getString("device_id", "")) {
+                    NotifyCenter.show(
+                        this,
+                        obj.optString("title", "新消息"),
+                        obj.optString("body", ""),
+                        NotifyCenter.CH_TASK,
+                        imConvId = obj.optString("conversation_id")
+                    )
+                }
+            }
             "chat.done" -> NotifyCenter.show(
                 this,
                 obj.optString("title", "回复完成"),

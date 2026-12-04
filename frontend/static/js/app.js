@@ -11738,6 +11738,67 @@ function toggleApiKeyVisibility() {
     }
 }
 
+// ============= 手机端配对（设置 → 手机端） =============
+function mobileGenerateCode() {
+    const box = document.getElementById('mobile-pair-box');
+    const codeEl = document.getElementById('mobile-pair-code');
+    const addrEl = document.getElementById('mobile-pair-addr');
+    const qrEl = document.getElementById('mobile-pair-qr');
+    const tipsEl = document.getElementById('mobile-pair-tips');
+    if (!box) return;
+    box.style.display = 'block';
+    if (codeEl) codeEl.textContent = '生成中…';
+    fetch('/api/mobile/pair/code', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || d.status !== 'success') throw new Error(d && d.detail ? d.detail : '生成失败');
+            if (codeEl) codeEl.textContent = d.code;
+            if (addrEl) addrEl.textContent = '电脑地址：http://' + d.host + ':' + d.port;
+            if (tipsEl) tipsEl.textContent = (d.tips || '') + ' 有效期 ' + Math.round((d.expires_in || 300) / 60) + ' 分钟。';
+            if (qrEl) {
+                qrEl.innerHTML = '';
+                try {
+                    new QRCode(qrEl, { text: d.qr, width: 168, height: 168, correctLevel: QRCode.CorrectLevel.M });
+                } catch (e) {
+                    qrEl.textContent = d.qr;
+                }
+            }
+        })
+        .catch(function (e) {
+            if (codeEl) codeEl.textContent = '';
+            if (tipsEl) tipsEl.textContent = '生成失败：' + (e.message || e);
+        });
+}
+
+function mobileLoadDevices() {
+    const list = document.getElementById('mobile-device-list');
+    if (!list) return;
+    list.textContent = '加载中…';
+    fetch('/api/mobile/devices/admin')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            const items = (d && d.items) || [];
+            if (!items.length) { list.textContent = '还没有手机配对过。'; return; }
+            list.innerHTML = items.map(function (it) {
+                const t = it.last_seen ? new Date(it.last_seen * 1000).toLocaleString() : '未知';
+                const revoked = it.revoked ? '（已撤销）' : '';
+                return '<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--hairline);">'
+                    + '<span style="flex:1;">' + (it.name || it.device_id) + revoked
+                    + '<span style="opacity:.55;font-size:12px;"> · 最后活跃 ' + t + '</span></span>'
+                    + (it.revoked ? '' : '<button class="btn btn-secondary" onclick="mobileRevokeDevice(\'' + it.device_id + '\')">踢下线</button>')
+                    + '</div>';
+            }).join('');
+        })
+        .catch(function (e) { list.textContent = '加载失败：' + (e.message || e); });
+}
+
+function mobileRevokeDevice(deviceId) {
+    fetch('/api/mobile/devices/admin/' + encodeURIComponent(deviceId), { method: 'DELETE' })
+        .then(function (r) { return r.json(); })
+        .then(function () { showToast('已踢下线'); mobileLoadDevices(); })
+        .catch(function () { showToast('操作失败', 'error'); });
+}
+
 function switchSettingsTab(tabName) {
     // 更新侧边栏导航
     document.querySelectorAll('.settings-nav-btn').forEach(btn => {
