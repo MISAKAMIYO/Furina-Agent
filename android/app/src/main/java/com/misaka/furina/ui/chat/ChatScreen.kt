@@ -1,6 +1,7 @@
 package com.misaka.furina.ui.chat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +12,14 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,7 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** 聊天列表里的一条内容：文本 / 工具卡 / 审批卡 / 提示。 */
+/** 聊天列表里的一条内容：文本 / 过程组 / 审批卡 / 提示。 */
 sealed interface ChatItem {
     data class User(val text: String) : ChatItem
     data class Assistant(val text: String) : ChatItem
@@ -60,13 +63,15 @@ sealed interface ChatItem {
         val args: String,
         val status: String,   // running / ok / failed
         val preview: String
+    )
+    data class Process(
+        val tools: List<Tool>,
+        val running: Boolean,
+        val startedAt: Long,
+        val elapsedMs: Long,
+        val expanded: Boolean
     ) : ChatItem
-    data class Approval(
-        val id: String,
-        val title: String,
-        val detail: String,
-        val decided: String  // "" / allow / deny
-    ) : ChatItem
+    data class Approval(val id: String, val title: String, val detail: String, val decided: String) : ChatItem
     data class Notice(val text: String) : ChatItem
 }
 
@@ -78,42 +83,46 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
     val items = remember { mutableStateListOf<ChatItem>() }
     var input by remember { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
+    val pending = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
-
-    LaunchedEffect(sessionId) {
-        runCatching { withContext(Dispatchers.IO) { Api.messages(sessionId) } }
-            .onSuccess { arr ->
-                for (i in 0 until arr.length()) {
-                    val o = arr.getJSONObject(i)
-                    when (o.optString("role")) {
-                        "user" -> items.add(ChatItem.User(o.optString("content")))
-                        "assistant" -> if (o.optString("content").isNotBlank()) {
-                            items.add(ChatItem.Assistant(o.optString("content")))
-                        }
-                        "tool_call" -> items.add(
-                            ChatItem.Tool(
-                                callId = o.optString("call_id"),
-                                name = o.optString("name"),
-                                args = o.optString("args"),
-                                status = "ok",
-                                preview = o.optString("output").take(300)
-                            )
-                        )
-                    }
-                }
-            }
-    }
-
-    LaunchedEffect(items.size) {
-        if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1)
-    }
 
     fun findAssistantIndex(): Int = items.indexOfLast { it is ChatItem.Assistant }
 
-    fun send() {
-        val text = input.trim()
-        if (text.isEmpty() || sending) return
-        input = ""
+    fun appendAssistant(delta: String) {
+        val i = findAssistantIndex()
+        if (i < 0) return
+        val cur = items[i] as ChatItem.Assistant
+        items[i] = cur.copy(text = cur.text + delta)
+    }
+
+    fun addTool(tool: ChatItem.Tool) {
+        val last = items.lastOrNull()
+        if (last is ChatItem.Process && last.running) {
+            items[items.lastIndex] = last.copy(tools = last.tools + tool)
+        } else {
+            items.add(ChatItem.Process(listOf(tool), running = true, startedAt = System.currentTimeMillis(), elapsedMs = 0, expanded = false))
+        }
+    }
+
+    fun updateTool(callId: String, status: String, preview: String) {
+        val pi = items.indexOfLast { it is ChatItem.Process }
+        if (pi < 0) return
+        val proc = items[pi] as ChatItem.Process
+        val ti = proc.tools.indexOfLast { callId.isBlank() || it.callId == callId }
+        if (ti < 0) return
+        val tools = proc.tools.toMutableList()
+        tools[ti] = tools[ti].copy(status = status, preview = preview)
+        items[pi] = proc.copy(tools = tools)
+    }
+
+    fun finishProcess() {
+        val pi = items.indexOfLast { it is ChatItem.Process }
+        if (pi < 0) return
+        val proc = items[pi] as ChatItem.Process
+        items[pi] = proc.copy(running = false, elapsedMs = System.currentTimeMillis() - proc.startedAt)
+    }
+
+    fun sendNow(text: String) {
         sending = true
         items.add(ChatItem.User(text))
         items.add(ChatItem.Assistant(""))
@@ -123,14 +132,8 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
                 Api.sendStream(sessionId, text) { event, data ->
                     scope.launch(Dispatchers.Main) {
                         when (event) {
-                            "chunk" -> {
-                                val i = findAssistantIndex()
-                                if (i >= 0) {
-                                    val cur = items[i] as ChatItem.Assistant
-                                    items[i] = cur.copy(text = cur.text + data.optString("text"))
-                                }
-                            }
-                            "tool_call" -> items.add(
+                            "chunk" -> appendAssistant(data.optString("text"))
+                            "tool_call" -> addTool(
                                 ChatItem.Tool(
                                     callId = data.optString("call_id"),
                                     name = data.optString("name"),
@@ -139,34 +142,24 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
                                     preview = ""
                                 )
                             )
-                            "tool_result" -> {
-                                val callId = data.optString("call_id")
-                                val idx = items.indexOfLast {
-                                    it is ChatItem.Tool && (callId.isBlank() || it.callId == callId)
-                                }
-                                if (idx >= 0) {
-                                    val cur = items[idx] as ChatItem.Tool
-                                    items[idx] = cur.copy(
-                                        status = if (data.optBoolean("success", true)) "ok" else "failed",
-                                        preview = data.optString("preview", data.optString("output")).take(400)
-                                    )
-                                }
-                            }
-                            "approval_request" -> items.add(
-                                ChatItem.Approval(
-                                    id = data.optString("id"),
-                                    title = data.optString("permission", "需要授权") + " · " + data.optString("target"),
-                                    detail = data.optString("detail", data.optString("reason")),
-                                    decided = ""
-                                )
+                            "tool_result" -> updateTool(
+                                data.optString("call_id"),
+                                if (data.optBoolean("success", true)) "ok" else "failed",
+                                data.optString("preview", data.optString("output")).take(400)
                             )
-                            "reasoning" -> {
-                                if (items.none { it is ChatItem.Notice }) {
-                                    items.add(ChatItem.Notice("思考中…"))
-                                }
+                            "approval_request" -> {
+                                finishProcess()
+                                items.add(
+                                    ChatItem.Approval(
+                                        id = data.optString("id"),
+                                        title = data.optString("permission", "需要授权") + " · " + data.optString("target"),
+                                        detail = data.optString("detail", data.optString("reason")),
+                                        decided = ""
+                                    )
+                                )
                             }
                             "done" -> {
-                                items.removeAll { it is ChatItem.Notice }
+                                finishProcess()
                                 val i = findAssistantIndex()
                                 if (i >= 0 && (items[i] as ChatItem.Assistant).text.isBlank()) {
                                     val content = data.optString("content", "")
@@ -178,10 +171,40 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
                     }
                 }
             }.onFailure { e ->
-                scope.launch(Dispatchers.Main) { items.add(ChatItem.Notice("发送失败：" + (e.message ?: ""))) }
+                scope.launch(Dispatchers.Main) { items.add(ChatItem.Notice("已中断：" + (e.message ?: "连接关闭"))) }
             }
-            scope.launch(Dispatchers.Main) { sending = false }
+            scope.launch(Dispatchers.Main) {
+                finishProcess()
+                sending = false
+                // 队列里还有消息 → 自动发下一条
+                if (pending.isNotEmpty()) {
+                    val next = pending.removeAt(0)
+                    sendNow(next)
+                }
+            }
         }
+    }
+
+    fun submit() {
+        val text = input.trim()
+        if (text.isEmpty()) return
+        input = ""
+        if (sending) {
+            pending.add(text)   // 生成中 → 排队
+        } else {
+            sendNow(text)
+        }
+    }
+
+    /** 「立即发送」：打断当前生成，把这条插到队首。 */
+    fun sendImmediately() {
+        val text = input.trim()
+        if (text.isEmpty()) return
+        input = ""
+        if (!sending) { sendNow(text); return }
+        pending.add(0, text)
+        scope.launch(Dispatchers.IO) { runCatching { Api.interrupt(sessionId) } }
+        Api.cancelCurrent()
     }
 
     fun decide(approval: ChatItem.Approval, allow: Boolean) {
@@ -196,6 +219,34 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
         }
     }
 
+    LaunchedEffect(sessionId) {
+        runCatching { withContext(Dispatchers.IO) { Api.messages(sessionId) } }
+            .onSuccess { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    when (o.optString("role")) {
+                        "user" -> items.add(ChatItem.User(o.optString("content")))
+                        "assistant" -> if (o.optString("content").isNotBlank()) {
+                            items.add(ChatItem.Assistant(o.optString("content")))
+                        }
+                        "tool_call" -> addTool(
+                            ChatItem.Tool(
+                                o.optString("call_id"),
+                                o.optString("name"),
+                                o.optString("args"),
+                                "ok",
+                                o.optString("output").take(300)
+                            )
+                        )
+                    }
+                }
+            }
+    }
+
+    LaunchedEffect(items.size) {
+        if (items.isNotEmpty()) listState.animateScrollToItem(items.size - 1)
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -208,19 +259,45 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
             )
         },
         bottomBar = {
-            Row(
-                Modifier.fillMaxWidth().padding(12.dp).imePadding(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("发消息…") },
-                    maxLines = 4
-                )
-                IconButton(onClick = { send() }, enabled = !sending) {
-                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
+            Column(Modifier.fillMaxWidth().imePadding()) {
+                if (pending.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "排队 ${pending.size} 条：" + pending.first().take(30),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        TextButton(onClick = {
+                            scope.launch(Dispatchers.IO) { runCatching { Api.interrupt(sessionId) } }
+                            Api.cancelCurrent()
+                        }) { Text("立即发送") }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text(if (sending) "生成中…发消息会排队" else "发消息…") },
+                        maxLines = 4
+                    )
+                    IconButton(onClick = { submit() }, enabled = input.isNotBlank()) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
+                    }
+                    if (sending) {
+                        IconButton(onClick = { sendImmediately() }, enabled = input.isNotBlank()) {
+                            Icon(Icons.Default.FlashOn, contentDescription = "立即发送")
+                        }
+                    }
                 }
             }
         }
@@ -240,8 +317,18 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    is ChatItem.Tool -> ToolCard(item)
-                    is ChatItem.Approval -> ApprovalCard(item, onAllow = { decide(item, true) }, onDeny = { decide(item, false) })
+                    is ChatItem.Approval -> ApprovalCard(
+                        item,
+                        onAllow = { decide(item, true) },
+                        onDeny = { decide(item, false) }
+                    )
+                    is ChatItem.Process -> ProcessCard(
+                        item,
+                        onToggle = {
+                            val i = items.indexOf(item)
+                            if (i >= 0) items[i] = item.copy(expanded = !item.expanded)
+                        }
+                    )
                 }
             }
         }
@@ -270,6 +357,39 @@ private fun Bubble(text: String, mine: Boolean) {
 }
 
 @Composable
+private fun ProcessCard(process: ChatItem.Process, onToggle: () -> Unit) {
+    val summary = if (process.running) {
+        "运行中 · ${process.tools.size} 个工具"
+    } else {
+        val secs = (process.elapsedMs / 1000).coerceAtLeast(0)
+        "已执行 ${process.tools.size} 个工具 · ${secs}s"
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable { onToggle() }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (process.expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null
+            )
+            Text(summary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (process.running) {
+                CircularProgressIndicator(Modifier.padding(start = 8.dp), strokeWidth = 2.dp)
+            }
+        }
+        if (process.expanded) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                process.tools.forEach { ToolCard(it) }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ToolCard(tool: ChatItem.Tool) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -277,15 +397,26 @@ private fun ToolCard(tool: ChatItem.Tool) {
     ) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (tool.status == "running") {
-                    CircularProgressIndicator(Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
-                } else {
-                    Text(if (tool.status == "ok") "✓ " else "✕ ", style = MaterialTheme.typography.titleSmall)
-                }
+                Text(
+                    when (tool.status) {
+                        "running" -> "▶ "
+                        "ok" -> "✓ "
+                        else -> "✕ "
+                    },
+                    style = MaterialTheme.typography.titleSmall
+                )
                 Text(tool.name, style = MaterialTheme.typography.titleSmall, fontFamily = FontFamily.Monospace)
                 AssistChip(
                     onClick = {},
-                    label = { Text(if (tool.status == "running") "运行中" else if (tool.status == "ok") "完成" else "失败") }
+                    label = {
+                        Text(
+                            when (tool.status) {
+                                "running" -> "运行中"
+                                "ok" -> "完成"
+                                else -> "失败"
+                            }
+                        )
+                    }
                 )
             }
             if (tool.args.isNotBlank() && tool.args != "{}") {
@@ -320,12 +451,7 @@ private fun ApprovalCard(item: ChatItem.Approval, onAllow: () -> Unit, onDeny: (
             Text("需要授权", style = MaterialTheme.typography.titleSmall)
             Text(item.title, style = MaterialTheme.typography.bodyMedium)
             if (item.detail.isNotBlank()) {
-                Text(
-                    item.detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 4,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Text(item.detail, style = MaterialTheme.typography.bodySmall, maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             if (item.decided.isEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -333,10 +459,7 @@ private fun ApprovalCard(item: ChatItem.Approval, onAllow: () -> Unit, onDeny: (
                     OutlinedButton(onClick = onAllow) { Text("允许一次") }
                 }
             } else {
-                Text(
-                    if (item.decided == "allow") "已允许" else "已拒绝",
-                    style = MaterialTheme.typography.labelSmall
-                )
+                Text(if (item.decided == "allow") "已允许" else "已拒绝", style = MaterialTheme.typography.labelSmall)
             }
         }
     }

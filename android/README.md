@@ -3,7 +3,7 @@
 Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/api/mobile/*`。
 目标机型：一加 8T（Android 11+，minSdk 30）。
 
-## 已完成（M1 + M2 + M3 源码）
+## 已完成（M1–M4 源码，未重新出包）
 1. 工程骨架：Gradle KTS + Compose + Navigation。
 2. 配对页：手填 `http://<Tailscale IP>:58370` + 6 位配对码，或扫二维码（`furina://pair?host=&port=&code=`）。
 3. 会话列表：拉取会话、**新建（+）/ 删除（带确认）**、刷新、断开配对、后台推送开关。
@@ -12,6 +12,9 @@ Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/
 6. **审批卡片**：`approval_request` 到达时显示「拒绝 / 允许一次」，直接调 `/api/mobile/approvals/{id}`。
 7. **后台推送（M3）**：前台服务保持 WebSocket（`/api/mobile/events`），任务完成/异常/更新/审批 → 系统通知；断线 2s→30s 退避重连。
 8. token 用 `EncryptedSharedPreferences` 存；不写日志。
+9. **插话队列（M4）**：生成中发消息会排队，底部显示「排队 N 条」；「立即发送」会中断当前生成并优先发这条（后端 `/api/mobile/chat/interrupt`）。
+10. **过程折叠（M4）**：一次回复里的工具调用收成一行「已执行 N 个工具 · Xs」，点开看每张卡。
+11. **厂商保活引导（M4）**：会话页「电池」图标 → 自启动 / 忽略电池优化 / 应用详情，ColorOS 单独跳转。
 
 ## 怎么构建
 1. 安装 Android Studio（或命令行 SDK），JDK 17。

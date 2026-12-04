@@ -73,6 +73,15 @@ object AppContainer {
 object Api {
     private const val JSON = "application/json; charset=utf-8"
 
+    @Volatile
+    private var currentCall: okhttp3.Call? = null
+
+    /** 打断当前 SSE（用于「立即发送」）。 */
+    fun cancelCurrent() {
+        currentCall?.cancel()
+        currentCall = null
+    }
+
     private val http: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // SSE 长连接不超时
@@ -153,7 +162,10 @@ object Api {
         val body = JSONObject().put("session_id", sessionId).put("text", text)
             .toString().toRequestBody(JSON.toMediaType())
         val req = authed("${AppContainer.baseUrl}/api/mobile/chat/send").post(body).build()
-        http.newCall(req).execute().use { resp ->
+        val call = http.newCall(req)
+        currentCall = call
+        try {
+        call.execute().use { resp ->
             if (!resp.isSuccessful) error("发送失败（HTTP ${resp.code}）")
             val source = resp.body?.source() ?: error("空响应")
             var event = "message"
@@ -173,5 +185,15 @@ object Api {
                 }
             }
         }
+        } finally {
+            currentCall = null
+        }
+    }
+
+    /** 打断服务端生成（「立即发送」前调用）。 */
+    fun interrupt(sessionId: String) {
+        val body = JSONObject().put("session_id", sessionId).toString().toRequestBody(JSON.toMediaType())
+        val req = authed("${AppContainer.baseUrl}/api/mobile/chat/interrupt").post(body).build()
+        runCatching { http.newCall(req).execute().close() }
     }
 }

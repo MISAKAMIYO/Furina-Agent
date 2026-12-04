@@ -22,6 +22,25 @@ router = APIRouter(prefix="/api/mobile", tags=["mobile"])
 
 MAX_TEXT = 8000
 
+# 当前正在生成的 Agent 任务（按 session_id），供 /chat/interrupt 精确取消
+_active_runs: Dict[str, asyncio.Task] = {}
+
+
+async def _pump(agen, queue: asyncio.Queue) -> None:
+    """把 Agent 异步流泵进队列；被取消时给消费者放一个哨兵。"""
+    try:
+        async for event in agen:
+            await queue.put(event)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:  # 异常也转成事件，客户端能看到原因
+        await queue.put({"type": "error", "message": str(exc)})
+    finally:
+        try:
+            queue.put_nowait(None)
+        except Exception:
+            pass
+
 
 # ── 鉴权 ────────────────────────────────────────────────────────────
 async def require_device(authorization: Optional[str] = Header(default=None)) -> Dict[str, Any]:
@@ -183,11 +202,18 @@ async def chat_send(payload: Dict[str, Any], device: Dict[str, Any] = Depends(re
         if session_id not in existing and session_id != getattr(chat_manager, "_default_conversation_id", None):
             raise HTTPException(status_code=404, detail="会话不存在")
 
+    queue: asyncio.Queue = asyncio.Queue()
+    pump = asyncio.create_task(_pump(chat_manager.chat_with_tools_stream(text, conv_id=session_id), queue))
+    _active_runs[session_id] = pump
+
     async def event_generator():
         seq = 0
         full = ""
         try:
-            async for event in chat_manager.chat_with_tools_stream(text, conv_id=session_id):
+            while True:
+                event = await queue.get()
+                if event is None:
+                    break
                 seq += 1
                 event_type = event.get("type", "message")
                 event["seq"] = seq
@@ -205,6 +231,10 @@ async def chat_send(payload: Dict[str, Any], device: Dict[str, Any] = Depends(re
             raise
         except Exception as exc:  # 把异常也变成一条 SSE，手机端好展示
             yield f"event: error\ndata: {json.dumps({'type': 'error', 'message': str(exc), 'session_id': session_id}, ensure_ascii=False)}\n\n"
+        finally:
+            _active_runs.pop(session_id, None)
+            if not pump.done():
+                pump.cancel()
 
     return StreamingResponse(
         event_generator(),
@@ -224,6 +254,19 @@ async def decide_approval(approval_id: str, payload: Dict[str, Any], _: Dict[str
     if not ok:
         raise HTTPException(status_code=404, detail="审批已失效或已被处理")
     return {"status": "success", "id": approval_id, "decision": "allow" if allow else "deny"}
+
+
+@router.post("/chat/interrupt")
+async def chat_interrupt(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    """打断当前生成（用于「立即发送」）。"""
+    session_id = str(payload.get("session_id") or "").strip()
+    if not session_id:
+        raise HTTPException(status_code=400, detail="session_id 必填")
+    task = _active_runs.get(session_id)
+    if not task or task.done():
+        return {"status": "success", "interrupted": False, "note": "当前没有进行中的生成"}
+    task.cancel()
+    return {"status": "success", "interrupted": True, "session_id": session_id}
 
 
 @router.post("/chat/stop")

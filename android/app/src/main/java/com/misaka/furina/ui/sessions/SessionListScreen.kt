@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsOff
@@ -42,6 +43,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
 import com.misaka.furina.service.EventService
+import com.misaka.furina.ui.settings.BatteryGuideDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,6 +56,7 @@ fun SessionListScreen(onOpenSession: (String, String) -> Unit, onUnpair: () -> U
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var bgPush by remember { mutableStateOf(AppContainer.prefs.getBoolean("bg_push", true)) }
+    var showBatteryGuide by remember { mutableStateOf(false) }
     var items by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
@@ -105,6 +108,10 @@ fun SessionListScreen(onOpenSession: (String, String) -> Unit, onUnpair: () -> U
 
     LaunchedEffect(Unit) { reload() }
 
+    if (showBatteryGuide) {
+        BatteryGuideDialog(onClose = { showBatteryGuide = false })
+    }
+
     pendingDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
@@ -120,6 +127,9 @@ fun SessionListScreen(onOpenSession: (String, String) -> Unit, onUnpair: () -> U
             TopAppBar(
                 title = { Text("会话") },
                 actions = {
+                    IconButton(onClick = { showBatteryGuide = true }) {
+                        Icon(Icons.Default.BatteryAlert, contentDescription = "后台保活设置")
+                    }
                     IconButton(onClick = {
                         bgPush = !bgPush
                         AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
