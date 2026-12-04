@@ -50,29 +50,19 @@ import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
 import com.misaka.furina.service.EventService
 import com.misaka.furina.ui.settings.BatteryGuideDialog
+import com.misaka.furina.ui.settings.PairingSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 
-data class ImConv(
-    val id: String,
-    val peer: String,
-    val title: String,
-    val preview: String,
-    val lastTs: Long
-)
-
+data class ImConv(val id: String, val peer: String, val title: String, val preview: String, val lastTs: Long)
 data class ImUser(val id: String, val nickname: String, val agent: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
-    onOpenAgentSessions: () -> Unit,
-    onOpenIm: (String, String) -> Unit,
-    onUnpair: () -> Unit
-) {
+fun HomeScreen(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var connVersion by remember { mutableIntStateOf(0) }
     val titles = listOf("消息", "通讯录", "我")
 
     Scaffold(
@@ -102,16 +92,33 @@ fun HomeScreen(
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when (tab) {
-                0 -> ConversationsTab(onOpenAgentSessions, onOpenIm)
-                1 -> ContactsTab(onOpenIm)
-                else -> ProfileTab(onUnpair)
+                0 -> ConversationsTab(connVersion, onOpenAgentSessions, onOpenIm) { tab = 2 }
+                1 -> ContactsTab(connVersion, onOpenIm, onGotoSettings = { tab = 2 })
+                else -> ProfileTab(
+                    onPaired = { connVersion++ },
+                    onDisconnected = { connVersion++ }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ConversationsTab(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Unit) {
+private fun NotConnectedHint(onGotoSettings: () -> Unit, text: String) {
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+        Text("未连接电脑", style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onGotoSettings, modifier = Modifier.padding(top = 12.dp)) { Text("去「我」里连接") }
+    }
+}
+
+@Composable
+private fun ConversationsTab(
+    connVersion: Int,
+    onOpenAgentSessions: () -> Unit,
+    onOpenIm: (String, String) -> Unit,
+    onGotoSettings: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<ImConv>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -125,11 +132,11 @@ private fun ConversationsTab(onOpenAgentSessions: () -> Unit, onOpenIm: (String,
                     (0 until arr.length()).map { i ->
                         val o = arr.getJSONObject(i)
                         ImConv(
-                            id = o.optString("id"),
-                            peer = o.optString("peer"),
-                            title = o.optString("peer_name", o.optString("title", "对话")),
-                            preview = o.optString("last_message"),
-                            lastTs = (o.optDouble("last_ts", 0.0) * 1000).toLong()
+                            o.optString("id"),
+                            o.optString("peer"),
+                            o.optString("peer_name", o.optString("title", "对话")),
+                            o.optString("last_message"),
+                            (o.optDouble("last_ts", 0.0) * 1000).toLong()
                         )
                     }
                 }
@@ -138,19 +145,26 @@ private fun ConversationsTab(onOpenAgentSessions: () -> Unit, onOpenIm: (String,
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(connVersion) {
+        if (AppContainer.isPaired) load() else { loading = false; items = emptyList() }
+    }
+
+    if (!AppContainer.isPaired) {
+        NotConnectedHint(onGotoSettings, "连接后这里会显示和电脑、其他手机的会话。")
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
-        // Furina Agent 固定入口
-        Card(
-            Modifier.fillMaxWidth().padding(12.dp).clickable { onOpenAgentSessions() }
-        ) {
+        Card(Modifier.fillMaxWidth().padding(12.dp).clickable { onOpenAgentSessions() }) {
             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar("A", Color(0xFF1E6FBF))
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text("Furina Agent", style = MaterialTheme.typography.titleMedium)
-                    Text("电脑端智能助手 · 工具/审批", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "电脑上的智能助手 · 工具/审批",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Text("›", style = MaterialTheme.typography.headlineSmall)
             }
@@ -193,7 +207,7 @@ private fun ConversationsTab(onOpenAgentSessions: () -> Unit, onOpenIm: (String,
 }
 
 @Composable
-private fun ContactsTab(onOpenIm: (String, String) -> Unit) {
+private fun ContactsTab(connVersion: Int, onOpenIm: (String, String) -> Unit, onGotoSettings: () -> Unit) {
     val scope = rememberCoroutineScope()
     var users by remember { mutableStateOf<List<ImUser>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -209,12 +223,19 @@ private fun ContactsTab(onOpenIm: (String, String) -> Unit) {
                         ImUser(o.optString("id"), o.optString("nickname"), o.optBoolean("agent"))
                     }
                 }
-            }.onSuccess { users = it; loading = false }
+            }.onSuccess { users = it; loading = false; error = "" }
                 .onFailure { error = it.message ?: "加载失败"; loading = false }
         }
     }
 
-    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(connVersion) {
+        if (AppContainer.isPaired) load() else { loading = false; users = emptyList() }
+    }
+
+    if (!AppContainer.isPaired) {
+        NotConnectedHint(onGotoSettings, "连接后这里会列出同一局域网里的其他设备。")
+        return
+    }
 
     when {
         loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -234,8 +255,11 @@ private fun ContactsTab(onOpenIm: (String, String) -> Unit) {
                         Avatar(u.nickname.take(1), if (u.agent) Color(0xFF1E6FBF) else Color(0xFF7EC8E3))
                         Column(Modifier.padding(start = 12.dp)) {
                             Text(u.nickname, style = MaterialTheme.typography.titleSmall)
-                            Text(if (u.agent) "内置助手" else "局域网设备", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (u.agent) "内置助手" else "局域网设备",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -245,72 +269,75 @@ private fun ContactsTab(onOpenIm: (String, String) -> Unit) {
 }
 
 @Composable
-private fun ProfileTab(onUnpair: () -> Unit) {
+private fun ProfileTab(onPaired: () -> Unit, onDisconnected: () -> Unit) {
     val scope = rememberCoroutineScope()
     val ctx = LocalContext.current
     var nickname by remember { mutableStateOf("") }
-    var saved by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var showBattery by remember { mutableStateOf(false) }
     var bgPush by remember { mutableStateOf(AppContainer.prefs.getBoolean("bg_push", true)) }
 
     LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { Api.imMe() } }
-            .onSuccess { nickname = it.optString("nickname"); saved = nickname }
+        if (AppContainer.isPaired) {
+            runCatching { withContext(Dispatchers.IO) { Api.imMe() } }
+                .onSuccess { nickname = it.optString("nickname") }
+        }
     }
 
     if (showBattery) BatteryGuideDialog(onClose = { showBattery = false })
 
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        OutlinedTextField(
-            value = nickname,
-            onValueChange = { nickname = it.take(24) },
-            label = { Text("昵称") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
-        Button(onClick = {
-            scope.launch {
-                runCatching { withContext(Dispatchers.IO) { Api.imRegister(nickname) } }
-                    .onSuccess { saved = nickname; status = "已保存" }
-                    .onFailure { status = it.message ?: "保存失败" }
+    Column(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        PairingSection(onPaired = {
+            onPaired()
+            runCatching { EventService.Controller.start(ctx) }
+        })
+
+        if (AppContainer.isPaired) {
+            OutlinedTextField(
+                value = nickname,
+                onValueChange = { nickname = it.take(24) },
+                label = { Text("昵称（其他人看到的名字）") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true
+            )
+            Button(onClick = {
+                scope.launch {
+                    runCatching { withContext(Dispatchers.IO) { Api.imRegister(nickname) } }
+                        .onSuccess { status = "昵称已保存" }
+                        .onFailure { status = it.message ?: "保存失败" }
+                }
+            }) { Text("保存昵称") }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { showBattery = true }) { Text("后台保活") }
+                OutlinedButton(onClick = {
+                    bgPush = !bgPush
+                    AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
+                    if (bgPush) runCatching { EventService.Controller.start(ctx) }
+                    else EventService.Controller.stop(ctx)
+                }) { Text(if (bgPush) "后台推送：开" else "后台推送：关") }
             }
-        }) { Text("保存昵称") }
-
-        Text("服务器：${AppContainer.baseUrl}", style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { showBattery = true }) { Text("后台保活设置") }
-            OutlinedButton(onClick = {
-                bgPush = !bgPush
-                AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
-                if (bgPush) runCatching { EventService.Controller.start(ctx) } else EventService.Controller.stop(ctx)
-            }) { Text(if (bgPush) "后台推送：开" else "后台推送：关") }
         }
 
         if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
 
-        OutlinedButton(onClick = {
-            runCatching { EventService.Controller.stop(ctx) }
-            onUnpair()
-        }) { Text("断开与电脑的配对") }
+        Text(
+            "手机端只保存连接信息（地址 + 设备 token），聊天记录在电脑端。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
 @Composable
 private fun Avatar(text: String, color: Color) {
     Box(
-        Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(color),
+        Modifier.size(44.dp).clip(CircleShape).background(color),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text.ifBlank { "?" },
-            color = Color.White,
-            style = MaterialTheme.typography.titleMedium
-        )
+        Text(text.ifBlank { "?" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
     }
 }

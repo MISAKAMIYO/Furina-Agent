@@ -23,7 +23,6 @@ import com.misaka.furina.data.AppContainer
 import com.misaka.furina.ui.chat.ChatScreen
 import com.misaka.furina.ui.home.HomeScreen
 import com.misaka.furina.ui.im.ImChatScreen
-import com.misaka.furina.ui.pair.PairScreen
 import com.misaka.furina.ui.sessions.SessionListScreen
 import com.misaka.furina.ui.theme.FurinaTheme
 
@@ -71,7 +70,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> Unit = {}) {
     val nav = rememberNavController()
-    val start = if (AppContainer.isPaired) "home" else "pair"
+    val start = "home"
 
     LaunchedEffect(openSessionId) {
         if (!openSessionId.isNullOrBlank() && AppContainer.isPaired) {
@@ -81,23 +80,10 @@ private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> 
     }
 
     NavHost(navController = nav, startDestination = start) {
-        composable("pair") {
-            PairScreen(
-                onPaired = {
-                    nav.navigate("home") {
-                        popUpTo("pair") { inclusive = true }
-                    }
-                }
-            )
-        }
         composable("home") {
             HomeScreen(
                 onOpenAgentSessions = { nav.navigate("sessions") },
-                onOpenIm = { id, title -> nav.navigate("imchat/$id?title=${Uri.encode(title)}") },
-                onUnpair = {
-                    AppContainer.clearSession()
-                    nav.navigate("pair") { popUpTo(0) }
-                }
+                onOpenIm = { id, title -> nav.navigate("imchat/$id?title=${Uri.encode(title)}") }
             )
         }
         composable(
@@ -120,7 +106,7 @@ private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> 
                 },
                 onUnpair = {
                     AppContainer.clearSession()
-                    nav.navigate("pair") { popUpTo(0) }
+                    nav.navigate("home") { popUpTo(0) }
                 }
             )
         }

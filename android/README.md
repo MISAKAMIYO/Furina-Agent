@@ -3,7 +3,7 @@
 Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/api/mobile/*`。
 目标机型：一加 8T（Android 11+，minSdk 30）。
 
-## 已完成（M1–M4 + 局域网 IM I2/I3 源码）
+## 已完成（M1–M4 + 局域网 IM + 设置内配对）
 1. 工程骨架：Gradle KTS + Compose + Navigation。
 2. 配对页：手填 `http://<Tailscale IP>:58370` + 6 位配对码，或扫二维码（`furina://pair?host=&port=&code=`）。
 3. 会话列表：拉取会话、**新建（+）/ 删除（带确认）**、刷新、断开配对、后台推送开关。
@@ -16,6 +16,7 @@ Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/
 10. **过程折叠（M4）**：一次回复里的工具调用收成一行「已执行 N 个工具 · Xs」，点开看每张卡。
 11. **厂商保活引导（M4）**：会话页「电池」图标 → 自启动 / 忽略电池优化 / 应用详情，ColorOS 单独跳转。
 12. **局域网 IM（I2/I3）**：底部三页（消息 / 通讯录 / 我）；消息页置顶 Furina Agent，下面是 IM 会话；通讯录列出局域网设备，点击建会话；IM 聊天页 3 秒轮询收发。
+13. **设置内配对（启动即首页）**：启动直接进「消息」页；地址/配对码/扫码/测试连接/断开都在「我 → 连接电脑」里；地址与 token 保存在手机本地（加密存储 + `last_host`），重启后自动恢复。
 
 ## 怎么构建
 1. 安装 Android Studio（或命令行 SDK），JDK 17。
