@@ -2,6 +2,8 @@ package com.misaka.furina.ui.theme
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -30,10 +32,27 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF44546A),
 )
 
+private val DarkColors = darkColorScheme(
+    primary = Shallow,
+    onPrimary = DeepSea,
+    primaryContainer = Fountain,
+    onPrimaryContainer = Color.White,
+    secondary = Hilight,
+    onSecondary = DeepSea,
+    tertiary = Gold,
+    background = Color(0xFF0B1220),
+    onBackground = Color(0xFFE6EEF7),
+    surface = Color(0xFF141C2B),
+    onSurface = Color(0xFFE6EEF7),
+    surfaceVariant = Color(0xFF1E2A3D),
+    onSurfaceVariant = Color(0xFFA9B8CC),
+)
+
 @Composable
 fun FurinaTheme(content: @Composable () -> Unit) {
+    val dark = isSystemInDarkTheme()
     MaterialTheme(
-        colorScheme = LightColors,
+        colorScheme = if (dark) DarkColors else LightColors,
         typography = Typography(),
         content = content
     )

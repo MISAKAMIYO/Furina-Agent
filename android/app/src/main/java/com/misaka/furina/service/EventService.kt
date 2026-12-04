@@ -107,7 +107,8 @@ class EventService : Service() {
                 this,
                 obj.optString("title", "任务完成"),
                 obj.optString("body", ""),
-                NotifyCenter.CH_TASK
+                NotifyCenter.CH_TASK,
+                obj.optString("session_id")
             )
             "task.error" -> NotifyCenter.show(
                 this,
@@ -119,7 +120,8 @@ class EventService : Service() {
                 this,
                 obj.optString("title", "需要授权"),
                 obj.optString("body", ""),
-                NotifyCenter.CH_APPROVAL
+                NotifyCenter.CH_APPROVAL,
+                obj.optString("session_id")
             )
             "update.available" -> NotifyCenter.show(
                 this,
@@ -131,7 +133,8 @@ class EventService : Service() {
                 this,
                 obj.optString("title", "回复完成"),
                 obj.optString("body", ""),
-                NotifyCenter.CH_TASK
+                NotifyCenter.CH_TASK,
+                obj.optString("session_id")
             )
             else -> Log.d(TAG, "event: $type")
         }

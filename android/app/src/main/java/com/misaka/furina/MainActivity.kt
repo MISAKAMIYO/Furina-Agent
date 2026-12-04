@@ -26,8 +26,17 @@ import com.misaka.furina.ui.sessions.SessionListScreen
 import com.misaka.furina.ui.theme.FurinaTheme
 
 class MainActivity : ComponentActivity() {
+    private val openSession = androidx.compose.runtime.mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openSession.value = intent.getStringExtra("open_session_id")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openSession.value = intent?.getStringExtra("open_session_id")
         setContent {
             FurinaTheme {
                 val ctx = LocalContext.current
@@ -48,16 +57,26 @@ class MainActivity : ComponentActivity() {
                         runCatching { EventService.Controller.start(ctx) }
                     }
                 }
-                FurinaNavHost()
+                FurinaNavHost(
+                    openSessionId = openSession.value,
+                    onSessionOpened = { openSession.value = null }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun FurinaNavHost() {
+private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> Unit = {}) {
     val nav = rememberNavController()
     val start = if (AppContainer.isPaired) "sessions" else "pair"
+
+    LaunchedEffect(openSessionId) {
+        if (!openSessionId.isNullOrBlank() && AppContainer.isPaired) {
+            nav.navigate("chat/$openSessionId?title=${Uri.encode("对话")}") { launchSingleTop = true }
+            onSessionOpened()
+        }
+    }
 
     NavHost(navController = nav, startDestination = start) {
         composable("pair") {

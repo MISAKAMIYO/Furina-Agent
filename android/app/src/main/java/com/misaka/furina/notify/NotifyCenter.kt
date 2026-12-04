@@ -51,10 +51,11 @@ object NotifyCenter {
             .build()
     }
 
-    fun show(ctx: Context, title: String, body: String, channel: String = CH_TASK) {
+    fun show(ctx: Context, title: String, body: String, channel: String = CH_TASK, sessionId: String = "") {
         ensureChannels(ctx)
         val intent = Intent(ctx, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (sessionId.isNotBlank()) putExtra("open_session_id", sessionId)
         }
         val pi = PendingIntent.getActivity(
             ctx, System.currentTimeMillis().toInt(), intent,

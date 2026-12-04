@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +43,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +92,24 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
     var sending by remember { mutableStateOf(false) }
     val pending = remember { mutableStateListOf<String>() }
     val listState = rememberLazyListState()
+    val ctx = LocalContext.current
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) input = (input + " " + spoken).trim()
+        }
+    }
+
+    fun startVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "说话…")
+        }
+        runCatching { speechLauncher.launch(intent) }
+    }
 
     fun findAssistantIndex(): Int = items.indexOfLast { it is ChatItem.Assistant }
 
@@ -290,6 +315,9 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
                         placeholder = { Text(if (sending) "生成中…发消息会排队" else "发消息…") },
                         maxLines = 4
                     )
+                    IconButton(onClick = { startVoiceInput() }) {
+                        Icon(Icons.Default.Mic, contentDescription = "语音输入")
+                    }
                     IconButton(onClick = { submit() }, enabled = input.isNotBlank()) {
                         Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送")
                     }
