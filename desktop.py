@@ -229,11 +229,12 @@ class ServerManager:
                 logger.error(f"服务器启动失败: {error_msg}")
                 return False
             
-            # 尝试连接端口
+            # 尝试连接端口（监听地址是 0.0.0.0 时，探测要用 127.0.0.1）
+            probe_host = "127.0.0.1" if self.host in ("0.0.0.0", "::", "") else self.host
             try:
-                with socket.create_connection((self.host, self.port), timeout=1):
+                with socket.create_connection((probe_host, self.port), timeout=1):
                     elapsed = time.time() - start
-                    logger.info(f"后端服务器就绪 http://{self.host}:{self.port} (耗时 {elapsed:.1f}s)")
+                    logger.info(f"后端服务器就绪 http://{probe_host}:{self.port} (耗时 {elapsed:.1f}s)")
                     return True
             except (ConnectionRefusedError, socket.timeout, OSError):
                 # 渐进式增加轮询间隔，减少空转消耗
@@ -956,7 +957,9 @@ class ZhiYanDesktopApp:
             return
         
         # 2. 构建 URL
-        base_url = f"http://{self.server.host}:{self.server.port}"
+        # WebView 不能加载 0.0.0.0，本机窗口一律用 127.0.0.1
+        window_host = "127.0.0.1" if self.server.host in ("0.0.0.0", "::", "") else self.server.host
+        base_url = f"http://{window_host}:{self.server.port}"
         logger.info(f"打开桌面窗口: {base_url}")
         
         # 3. 创建并启动 webview 窗口
