@@ -37,6 +37,12 @@ export JAVA_HOME=/path/to/jdk17
 3. App 里填 `http://100.x.x.x:58370`，点「扫码」扫电脑端配对二维码（或在电脑端调 `/api/mobile/pair/code` 拿 6 位码手填）。
 4. 配对成功后进入会话列表。
 
+## 美术资源
+
+Q 版芙宁娜素材取自 npm 包 `@react-shimeji/character-furina-27b463`（**MIT**，作者 CarbonNeuron），
+从 1024×1024 spritesheet 切出 10 张 128px 帧并做透明裁边，存于 `res/drawable-nodpi/furina_*.png`。
+素材版权归 miHoYo（原神）；本项目仅个人侧载使用，不对外分发 APK 中含角色素材的版本。
+
 ## 代码结构
 ```
 app/src/main/java/com/misaka/furina/
@@ -44,6 +50,7 @@ app/src/main/java/com/misaka/furina/
 ├─ MainActivity.kt          Compose 导航
 ├─ data/AppContainer.kt     token 存储 + OkHttp 接口（配对/会话/消息/SSE）
 └─ ui/
+   ├─ components/Furina.kt  芙宁娜卡通组件（头像/横幅/卡通按钮/列表行）
    ├─ pair/                 配对页 + 二维码扫描（CameraX + ML Kit）
    ├─ sessions/             会话列表
    └─ chat/                 聊天（SSE 流式）

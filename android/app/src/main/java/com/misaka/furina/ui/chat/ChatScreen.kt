@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -55,6 +56,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.misaka.furina.data.Api
+import com.misaka.furina.ui.components.Furina
+import com.misaka.furina.ui.components.FurinaAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -365,7 +368,15 @@ fun ChatScreen(sessionId: String, rawTitle: String, onBack: () -> Unit) {
 
 @Composable
 private fun Bubble(text: String, mine: Boolean) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        if (!mine) {
+            FurinaAvatar(30.dp, Furina.avatar)
+            androidx.compose.foundation.layout.Spacer(Modifier.width(6.dp))
+        }
         Box(
             Modifier
                 .widthIn(max = 320.dp)

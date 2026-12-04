@@ -1,36 +1,31 @@
 package com.misaka.furina.ui.home
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,14 +36,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
 import com.misaka.furina.service.EventService
+import com.misaka.furina.ui.components.CartoonButton
+import com.misaka.furina.ui.components.CartoonRow
+import com.misaka.furina.ui.components.Furina
+import com.misaka.furina.ui.components.FurinaAvatar
+import com.misaka.furina.ui.components.FurinaHero
+import com.misaka.furina.ui.components.FurinaImage
+import com.misaka.furina.ui.components.SectionTitle
 import com.misaka.furina.ui.settings.BatteryGuideDialog
 import com.misaka.furina.ui.settings.PairingSection
 import kotlinx.coroutines.Dispatchers
@@ -66,9 +67,9 @@ fun HomeScreen(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Un
     val titles = listOf("消息", "通讯录", "我")
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text(titles[tab]) }) },
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = Color.White) {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
@@ -105,10 +106,21 @@ fun HomeScreen(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Un
 
 @Composable
 private fun NotConnectedHint(onGotoSettings: () -> Unit, text: String) {
-    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
-        Text("未连接电脑", style = MaterialTheme.typography.titleMedium)
-        Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = onGotoSettings, modifier = Modifier.padding(top = 12.dp)) { Text("去「我」里连接") }
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        FurinaImage(Furina.sleep, 120.dp)
+        Spacer(Modifier.height(12.dp))
+        Text("还没连上电脑", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(16.dp))
+        CartoonButton("去「我」里连接", onClick = onGotoSettings, image = Furina.happy)
     }
 }
 
@@ -153,7 +165,6 @@ private fun ConversationsTab(
             return@LaunchedEffect
         }
         load()
-        // 每 5 秒静默刷新一次（新消息/新会话）
         while (true) {
             kotlinx.coroutines.delay(5000)
             runCatching { fetch() }.onSuccess { items = it; error = "" }
@@ -165,52 +176,65 @@ private fun ConversationsTab(
         return
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Card(Modifier.fillMaxWidth().padding(12.dp).clickable { onOpenAgentSessions() }) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar("A", Color(0xFF1E6FBF))
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text("Furina Agent", style = MaterialTheme.typography.titleMedium)
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            FurinaHero(
+                title = "你好呀，旅行者",
+                subtitle = if (items.isEmpty()) "今天想做点什么？" else "有 ${items.size} 个会话在等你"
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "Furina Agent",
+                subtitle = "电脑上的智能助手 · 工具 / 审批",
+                onClick = onOpenAgentSessions,
+                avatar = Furina.proud
+            )
+        }
+
+        when {
+            loading && items.isEmpty() -> item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+            error.isNotBlank() && items.isEmpty() -> item {
+                Column(Modifier.padding(24.dp)) {
+                    Text(error, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { load() }) { Text("重试") }
+                }
+            }
+            items.isEmpty() -> item {
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    FurinaImage(Furina.think, 96.dp)
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        "电脑上的智能助手 · 工具/审批",
+                        "还没有会话，去「通讯录」找个人聊聊吧",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Text("›", style = MaterialTheme.typography.headlineSmall)
             }
-        }
-
-        when {
-            loading && items.isEmpty() -> Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            error.isNotBlank() && items.isEmpty() -> Column(Modifier.padding(24.dp)) {
-                Text(error, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { load() }) { Text("重试") }
-            }
-            items.isEmpty() -> Text(
-                "还没有会话。去「通讯录」选一个人开始聊天。",
-                Modifier.padding(24.dp),
-                style = MaterialTheme.typography.bodyMedium
-            )
-            else -> LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp)) {
+            else -> {
+                item { SectionTitle("最近会话") }
                 items(items) { c ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable { onOpenIm(c.id, c.title) }) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(c.title.take(1), Color(0xFF7EC8E3))
-                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                                Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    c.preview.ifBlank { "（还没有消息）" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                    CartoonRow(
+                        title = c.title,
+                        subtitle = c.preview.ifBlank { "（还没有消息）" },
+                        onClick = { onOpenIm(c.id, c.title) },
+                        avatar = Furina.wave,
+                        trailing = {
+                            FurinaImage(Furina.hydro, 18.dp)
                         }
-                    }
+                    )
                 }
             }
         }
@@ -254,26 +278,35 @@ private fun ContactsTab(connVersion: Int, onOpenIm: (String, String) -> Unit, on
             Text(error, color = MaterialTheme.colorScheme.error)
             TextButton(onClick = { load() }) { Text("重试") }
         }
-        else -> LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
-            items(users) { u ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
-                    scope.launch {
-                        runCatching { withContext(Dispatchers.IO) { Api.imCreateConversation(u.id) } }
-                            .onSuccess { conv -> onOpenIm(conv.optString("id"), u.nickname) }
-                    }
-                }) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(u.nickname.take(1), if (u.agent) Color(0xFF1E6FBF) else Color(0xFF7EC8E3))
-                        Column(Modifier.padding(start = 12.dp)) {
-                            Text(u.nickname, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (u.agent) "内置助手" else "局域网设备",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+        else -> LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FurinaImage(Furina.sing, 56.dp)
+                    Column(Modifier.padding(start = 10.dp)) {
+                        Text("通讯录", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "点一下就能开始聊天",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
+            }
+            items(users) { u ->
+                CartoonRow(
+                    title = u.nickname,
+                    subtitle = if (u.agent) "内置助手" else "局域网设备",
+                    onClick = {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { Api.imCreateConversation(u.id) } }
+                                .onSuccess { conv -> onOpenIm(conv.optString("id"), u.nickname) }
+                        }
+                    },
+                    avatar = if (u.agent) Furina.proud else Furina.happy
+                )
             }
         }
     }
@@ -297,58 +330,82 @@ private fun ProfileTab(onPaired: () -> Unit, onDisconnected: () -> Unit) {
 
     if (showBattery) BatteryGuideDialog(onClose = { showBattery = false })
 
-    Column(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
     ) {
-        PairingSection(onPaired = {
-            onPaired()
-            runCatching { EventService.Controller.start(ctx) }
-        })
-
-        if (AppContainer.isPaired) {
-            OutlinedTextField(
-                value = nickname,
-                onValueChange = { nickname = it.take(24) },
-                label = { Text("昵称（其他人看到的名字）") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Button(onClick = {
-                scope.launch {
-                    runCatching { withContext(Dispatchers.IO) { Api.imRegister(nickname) } }
-                        .onSuccess { status = "昵称已保存" }
-                        .onFailure { status = it.message ?: "保存失败" }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FurinaAvatar(84.dp)
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text(
+                        nickname.ifBlank { "旅行者" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        if (AppContainer.isPaired) "已连接 ${AppContainer.baseUrl}" else "未连接电脑",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            }) { Text("保存昵称") }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton(onClick = { showBattery = true }) { Text("后台保活") }
-                OutlinedButton(onClick = {
-                    bgPush = !bgPush
-                    AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
-                    if (bgPush) runCatching { EventService.Controller.start(ctx) }
-                    else EventService.Controller.stop(ctx)
-                }) { Text(if (bgPush) "后台推送：开" else "后台推送：关") }
             }
         }
 
-        if (status.isNotBlank()) Text(status, style = MaterialTheme.typography.bodySmall)
+        item { PairingSection(onPaired = {
+            onPaired()
+            runCatching { EventService.Controller.start(ctx) }
+        }) }
 
-        Text(
-            "手机端只保存连接信息（地址 + 设备 token），聊天记录在电脑端。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
+        if (AppContainer.isPaired) {
+            item {
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it.take(24) },
+                    label = { Text("昵称（其他人看到的名字）") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CartoonButton("保存昵称", {
+                        scope.launch {
+                            runCatching { withContext(Dispatchers.IO) { Api.imRegister(nickname) } }
+                                .onSuccess { status = "昵称已保存" }
+                                .onFailure { status = it.message ?: "保存失败" }
+                        }
+                    }, image = Furina.happy, imageSize = 28.dp)
 
-@Composable
-private fun Avatar(text: String, color: Color) {
-    Box(
-        Modifier.size(44.dp).clip(CircleShape).background(color),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text.ifBlank { "?" }, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                    CartoonButton("后台保活", { showBattery = true }, image = Furina.think, imageSize = 28.dp)
+                }
+            }
+            item {
+                CartoonButton(
+                    if (bgPush) "后台推送：开" else "后台推送：关",
+                    {
+                        bgPush = !bgPush
+                        AppContainer.prefs.edit().putBoolean("bg_push", bgPush).apply()
+                        if (bgPush) runCatching { EventService.Controller.start(ctx) }
+                        else EventService.Controller.stop(ctx)
+                    },
+                    image = if (bgPush) Furina.cheer else Furina.sleep,
+                    imageSize = 28.dp
+                )
+            }
+        }
+
+        if (status.isNotBlank()) {
+            item { Text(status, style = MaterialTheme.typography.bodySmall) }
+        }
+
+        item {
+            Text(
+                "手机端只保存连接信息（地址 + 设备 token），聊天记录在电脑端。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

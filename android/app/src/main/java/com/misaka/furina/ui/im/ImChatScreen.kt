@@ -38,6 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.misaka.furina.data.Api
+import com.misaka.furina.ui.components.Furina
+import com.misaka.furina.ui.components.FurinaAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,7 +155,15 @@ fun ImChatScreen(convId: String, rawTitle: String, onBack: () -> Unit) {
                     items(messages.size) { index ->
                         val m = messages[index]
                         val mine = m.sender == myId
-                        Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            if (!mine) {
+                                FurinaAvatar(28.dp, Furina.happy)
+                                androidx.compose.foundation.layout.Spacer(Modifier.padding(end = 6.dp))
+                            }
                             Box(
                                 Modifier
                                     .widthIn(max = 320.dp)

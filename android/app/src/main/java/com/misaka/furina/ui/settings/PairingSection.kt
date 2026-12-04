@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
+import com.misaka.furina.ui.components.CartoonButton
+import com.misaka.furina.ui.components.Furina
 import com.misaka.furina.ui.pair.QrScannerDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -94,10 +96,10 @@ fun PairingSection(onPaired: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                CartoonButton("测试连接", {
                     val base = host.trim().trimEnd('/')
-                    if (base.isBlank()) { message = "先填地址"; ok = false; return@OutlinedButton }
+                    if (base.isBlank()) { message = "先填地址"; ok = false; return@CartoonButton }
                     AppContainer.prefs.edit().putString("last_host", base).apply()
                     scope.launch {
                         val r = withContext(Dispatchers.IO) { Api.ping(base) }
@@ -105,12 +107,9 @@ fun PairingSection(onPaired: () -> Unit) {
                         else "连不上，检查地址、电脑端是否启动、是否同一 Wi-Fi/Tailscale"
                         ok = r != null
                     }
-                }) { Text("测试连接") }
+                }, image = Furina.think, imageSize = 26.dp)
 
-                OutlinedButton(onClick = { scanning = true }) {
-                    androidx.compose.material3.Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                    Text(" 扫码")
-                }
+                CartoonButton("扫码", { scanning = true }, image = Furina.hydro, imageSize = 26.dp)
             }
 
             OutlinedTextField(
@@ -122,8 +121,11 @@ fun PairingSection(onPaired: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Button(
+            CartoonButton(
+                text = if (busy) "连接中…" else "连接电脑",
                 enabled = !busy && code.length == 6 && host.isNotBlank(),
+                image = Furina.cheer,
+                imageSize = 32.dp,
                 onClick = {
                     busy = true
                     message = ""
@@ -153,7 +155,7 @@ fun PairingSection(onPaired: () -> Unit) {
                         busy = false
                     }
                 }
-            ) { Text(if (busy) "连接中…" else "连接") }
+            )
 
             if (message.isNotBlank()) {
                 Text(
