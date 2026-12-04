@@ -21,6 +21,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.misaka.furina.data.AppContainer
 import com.misaka.furina.ui.chat.ChatScreen
+import com.misaka.furina.ui.home.HomeScreen
+import com.misaka.furina.ui.im.ImChatScreen
 import com.misaka.furina.ui.pair.PairScreen
 import com.misaka.furina.ui.sessions.SessionListScreen
 import com.misaka.furina.ui.theme.FurinaTheme
@@ -69,7 +71,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> Unit = {}) {
     val nav = rememberNavController()
-    val start = if (AppContainer.isPaired) "sessions" else "pair"
+    val start = if (AppContainer.isPaired) "home" else "pair"
 
     LaunchedEffect(openSessionId) {
         if (!openSessionId.isNullOrBlank() && AppContainer.isPaired) {
@@ -82,10 +84,33 @@ private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> 
         composable("pair") {
             PairScreen(
                 onPaired = {
-                    nav.navigate("sessions") {
+                    nav.navigate("home") {
                         popUpTo("pair") { inclusive = true }
                     }
                 }
+            )
+        }
+        composable("home") {
+            HomeScreen(
+                onOpenAgentSessions = { nav.navigate("sessions") },
+                onOpenIm = { id, title -> nav.navigate("imchat/$id?title=${Uri.encode(title)}") },
+                onUnpair = {
+                    AppContainer.clearSession()
+                    nav.navigate("pair") { popUpTo(0) }
+                }
+            )
+        }
+        composable(
+            "imchat/{convId}?title={title}",
+            arguments = listOf(
+                navArgument("convId") { type = NavType.StringType },
+                navArgument("title") { type = NavType.StringType; defaultValue = "对话" }
+            )
+        ) { entry ->
+            ImChatScreen(
+                convId = entry.arguments?.getString("convId").orEmpty(),
+                rawTitle = entry.arguments?.getString("title").orEmpty().ifBlank { "对话" },
+                onBack = { nav.popBackStack() }
             )
         }
         composable("sessions") {
@@ -95,7 +120,7 @@ private fun FurinaNavHost(openSessionId: String? = null, onSessionOpened: () -> 
                 },
                 onUnpair = {
                     AppContainer.clearSession()
-                    nav.navigate("pair") { popUpTo("sessions") { inclusive = true } }
+                    nav.navigate("pair") { popUpTo(0) }
                 }
             )
         }

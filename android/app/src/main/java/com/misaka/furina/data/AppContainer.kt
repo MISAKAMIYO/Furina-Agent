@@ -190,6 +190,55 @@ object Api {
         }
     }
 
+    // ── 局域网 IM ──────────────────────────────────────────────
+
+    private fun imGet(path: String): JSONObject {
+        val req = authed("${AppContainer.baseUrl}$path").get().build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("请求失败（HTTP ${resp.code}）")
+            return JSONObject(text)
+        }
+    }
+
+    private fun imPost(path: String, payload: JSONObject): JSONObject {
+        val body = payload.toString().toRequestBody(JSON.toMediaType())
+        val req = authed("${AppContainer.baseUrl}$path").post(body).build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error("请求失败（HTTP ${resp.code}）")
+            return JSONObject(text)
+        }
+    }
+
+    fun imRegister(nickname: String): JSONObject = imPost("/api/mobile/im/register", JSONObject().put("nickname", nickname))
+
+    fun imMe(): JSONObject = imGet("/api/mobile/im/me").getJSONObject("user")
+
+    fun imUsers(): JSONArray = imGet("/api/mobile/im/users").optJSONArray("items") ?: JSONArray()
+
+    fun imConversations(): JSONArray = imGet("/api/mobile/im/conversations").optJSONArray("items") ?: JSONArray()
+
+    fun imCreateConversation(peer: String): JSONObject =
+        imPost("/api/mobile/im/conversations", JSONObject().put("peer", peer)).getJSONObject("conversation")
+
+    fun imMessages(convId: String, before: Double = 0.0): JSONArray =
+        imGet("/api/mobile/im/conversations/$convId/messages?limit=100" + if (before > 0) "&before=$before" else "")
+            .optJSONArray("items") ?: JSONArray()
+
+    fun imSend(convId: String, body: String): JSONObject =
+        imPost("/api/mobile/im/conversations/$convId/messages", JSONObject().put("body", body))
+
+    /** 探活：填地址时确认能连上。 */
+    fun ping(base: String): JSONObject? {
+        val req = Request.Builder().url("${base.trimEnd('/')}/api/mobile/ping").get().build()
+        return runCatching {
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) null else JSONObject(resp.body?.string().orEmpty())
+            }
+        }.getOrNull()
+    }
+
     /** 打断服务端生成（「立即发送」前调用）。 */
     fun interrupt(sessionId: String) {
         val body = JSONObject().put("session_id", sessionId).toString().toRequestBody(JSON.toMediaType())
