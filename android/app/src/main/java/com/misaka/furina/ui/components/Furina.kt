@@ -32,16 +32,18 @@ import com.misaka.furina.R
 
 /** 芙宁娜素材集中管理（均为透明 PNG，放在 drawable-nodpi）。 */
 object Furina {
+    // 统一使用电脑端那张 Q 版芙宁娜（去掉白底后的大头贴）
     val avatar = R.drawable.furina_avatar
-    val happy = R.drawable.furina_happy
-    val cheer = R.drawable.furina_cheer
-    val think = R.drawable.furina_think
-    val sleep = R.drawable.furina_sleep
-    val wave = R.drawable.furina_wave
-    val hydro = R.drawable.furina_hydro
-    val sing = R.drawable.furina_sing
-    val shy = R.drawable.furina_shy
-    val proud = R.drawable.furina_proud
+    val hero = R.drawable.furina_hero
+    val happy = avatar
+    val cheer = avatar
+    val think = avatar
+    val sleep = avatar
+    val wave = avatar
+    val hydro = avatar
+    val sing = avatar
+    val shy = avatar
+    val proud = avatar
 }
 
 @Composable
@@ -114,7 +116,7 @@ fun FurinaHero(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
-    art: Int = Furina.cheer
+    art: Int = Furina.hero
 ) {
     Box(
         modifier = modifier
