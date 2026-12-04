@@ -9,7 +9,7 @@ FILES=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$FILES" ] && exit 0
 
 # 1) 路径黑名单：隐私/凭据文件永远不许提交
-BAD=$(printf '%s\n' "$FILES" | grep -E '(^|/)(data/|\.env$|\.env\.[^/]*$|.*\.pem$|.*\.key$|.*\.p12$|id_rsa|id_ed25519|settings\.json$|cookies[^/]*\.json$)' | grep -v '^config\.example/' || true)
+BAD=$(printf '%s\n' "$FILES" | grep -E '(^data/|(^|/)settings\.json$|(^|\.)env$|\.env\.|(^|/)[^/]*\.pem$|(^|/)[^/]*\.key$|(^|/)[^/]*\.p12$|(^|/)id_rsa$|(^|/)id_ed25519$|(^|/)cookies[^/]*\.json$|(^|/)dist[^/]*/data/)' | grep -v '^config\.example/' || true)
 if [ -n "$BAD" ]; then
   echo "[pre-commit] 已阻止：以下路径属于隐私/凭据类，不允许提交——" >&2
   printf '%s\n' "$BAD" | sed 's/^/  - /' >&2
