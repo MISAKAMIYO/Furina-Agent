@@ -959,7 +959,8 @@ class ZhiYanDesktopApp:
         # 2. 构建 URL
         # WebView 不能加载 0.0.0.0，本机窗口一律用 127.0.0.1
         window_host = "127.0.0.1" if self.server.host in ("0.0.0.0", "::", "") else self.server.host
-        base_url = f"http://{window_host}:{self.server.port}"
+        # 每次启动带一个时间戳，强制 WebView 重新拉取页面（否则旧缓存里可能没有新设置项）
+        base_url = f"http://{window_host}:{self.server.port}/?boot={int(time.time())}"
         logger.info(f"打开桌面窗口: {base_url}")
         
         # 3. 创建并启动 webview 窗口

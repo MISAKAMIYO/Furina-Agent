@@ -12283,6 +12283,8 @@ html.dark .player-controls {
     border-right: 1px solid var(--glass-border-light);
     display: flex;
     flex-direction: column;
+    overflow-y: auto;      /* 设置项变多时侧栏可滚动，避免「手机端」被挤出可视区 */
+    max-height: 100%;
     gap: 4px;
     overflow-y: auto;
 }

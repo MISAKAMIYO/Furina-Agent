@@ -1265,7 +1265,10 @@ async def root():
     返回:
         FileResponse: 主页 HTML 文件
     """
-    return FileResponse(os.path.join(FRONTEND_DIR, 'index.html'))
+    return FileResponse(
+        os.path.join(FRONTEND_DIR, 'index.html'),
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate", "Pragma": "no-cache"},
+    )
 
 
 @app.get("/music")
