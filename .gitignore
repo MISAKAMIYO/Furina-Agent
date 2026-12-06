@@ -89,3 +89,8 @@ android/build_log.txt
 build_win7/
 dist_win7/
 dist38/
+
+# 签名文件（绝不入库）
+android/keystore.properties
+*.jks
+*.keystore
