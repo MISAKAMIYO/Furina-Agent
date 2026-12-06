@@ -117,6 +117,9 @@
 | P0-5 斜杠命令系统 | 已完成（首版） | 前端命令注册表 + `/` 补全面板（↑↓ / Enter / Tab / Esc），支持 `/commands`、`/new`、`/clear`、`/compact`、`/session`、`/model`、`/permission`、`/agent`、`/dsh`、`/normal`；未命中注册表的 `/` 仍走原有插件管道。`@` 文件引用未实现。 |
 | P0-6 沙箱 | 部分完成 | DSH 侧权限模式可收敛到 workspace-write；主引擎沿用既有 `workspace_manager.validate_path`（写操作默认限制在工作区，full_control 模式除外）。**未做进程级隔离与网络限制。** |
 | P0-7 成本与用量 | 已完成（基础版） | 新增 `core/llm/usage_meter.py` 记录每次调用的 token（流式按字符估算并标记 estimated），内置价目表；新增 `/api/usage/summary`、`/api/usage/price` 与「用量统计」视图（总览卡、按日、按模型、费用估算）。 |
+| 手动注入上下文（网页聊天） | 已完成 | Composer 新增「注入上下文」入口：可粘贴文本或从工作区选文件（`GET /api/chat/context/file`，仅限工作区内、200KB / 2 万字上限），发送时作为 `extra_context` 拼进本轮系统提示词，**不写入会话历史**；Agent / DSH / 普通三种回复模式均支持，输入框上方以 chip 展示可单个移除。 |
+| DSH 上下文注入 | 已完成（P1-10 前半） | 新增 `dsh.inject_workspace_rules` / `dsh.inject_skills` 开关（`dsh.html` 设置页）：把工作目录写权限约束 + 工作区 `AGENTS.md` + 主引擎技能清单注入 DSH `personaPrefix`（单段 3000~4000 字截断）。分级注入 / 正则脚本 / 世界书仍未做。 |
+| 系统提示词注入可视化 | 已完成 | 新增 `prompt_inject` 逐段开关（记忆、画像、关系、情感、羁绊、好感度、工具、技能、子代理、QQ、工作区、提问、行为指南共 13 段），设置页「系统提示词注入」区块 + 「预览本轮注入」；`GET /api/chat/prompt-preview` 与真实对话共用 `_build_agent_prompt`，返回每段启停状态、字数与文本。 |
 
 已知遗留：
 1. 交互式审批（需要扩展 SDK 协议 + 审批应答回传）。

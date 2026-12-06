@@ -146,3 +146,22 @@ curl -N -X POST http://127.0.0.1:58370/api/mobile/chat/send -H "Authorization: B
 ```
 
 已验证：配对 200、无 token 401、SSE 事件序列 `reasoning → chunk×n → done`、WS `hello → task.done → pong`、固定端口优先/回退。
+
+---
+
+## 8. 修复记录（2026-12-05）
+
+手机端联调中暴露的问题与处理，按出现顺序：
+
+1. 新建会话后发第一条 404：`chat_send` 改用 `chat_manager.conversation_exists()` 校验，不再用会过滤空白会话的 `get_conversations_list()`。
+2. 审批通知点进去看不到审批卡：`approval_broker.pending_requests()` 暴露公开字段并过滤已决定项，新增 `GET /api/mobile/approvals`，Android 进页面补拉并去重。
+3. IM 通讯录里 Furina Agent 不回复：`im_routers` 把发给 `agent` 的文本消息桥接到 `chat_manager.chat_with_tools_stream()`，独立会话 `im_<conv_id>`，按会话串行，回复写回 IM 并广播。
+4. IM 3 秒轮询 + 假未读：改为 `ImStore` 记录 `reads[user][conv]` 真实未读，Android 用共享 `MobileEvents` WebSocket 事件驱动刷新，15 秒兜底轮询。
+5. SSE 断线就丢回复（风险 4）：`mobile/runs.py` 的 `SessionRun` 把生成与连接解耦，事件按 `seq` 缓冲；关闭 SSE 只取消订阅，不再 cancel 生成；新增 `GET /api/mobile/chat/stream?session_id=&after=` 与 `GET /api/mobile/chat/run`，Android 重进聊天页或断流后按游标续传。
+6. 重启手机要重新配对：
+   - 电脑端：`TOKEN_TTL = 0`（长期有效，只受「设备撤销」约束），新增 `POST /api/mobile/token/refresh` 静默续签；设备表解析损坏时先备份 `.broken` 再重建，不再静默换密钥；`touch()` 每 60 秒落盘一次，重启后 `last_seen` 不丢。
+   - 手机端：`AppContainer.openPrefs()` 加密存储失败时回退普通存储（并优先沿用已降级的那份），避免 Keystore 异常导致「重启即未配对」；普通请求 401 自动续签并重试一次；App 启动时静默续签；新增「用现有配对连接此地址」，电脑换 IP/端口时只改地址、不重新扫码。
+7. 后台推送被系统掐断：前台服务类型由 `dataSync` 改成 `remoteMessaging`（补 `FOREGROUND_SERVICE_REMOTE_MESSAGING` 权限），避开 Android 14/15 的每天 6 小时限额；系统重启服务时若用户已关「后台推送」则不再常驻。
+8. 安装包瘦身：只打 `arm64-v8a` / `armeabi-v7a`，去掉模拟器 ABI，省约 11MB（ML Kit 的 `libbarhopper_v3.so` 每个 ABI 约 5MB）；`versionCode` 提到 2、`versionName` 0.2.0，方便区分升级。
+9. 首页会话列表显示时间（今天显示时刻、昨天显示「昨天」、更早显示日期），会话空预览也能看出最后活跃时间。
+10. IM 未读显示完善：底部「消息」tab 用 `BadgedBox` 显示未读总数（>99 显示 99+）；首页改用 `repeatOnLifecycle(RESUMED)` 刷新，从聊天页返回或切回前台都会重算，不再依赖单一 `ON_RESUME` 事件；后端 `_unread_map()` 只统计自己参与的会话，避免脏数据串味。
