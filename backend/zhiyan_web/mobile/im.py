@@ -39,8 +39,18 @@ class ImStore:
                     self._data = data
             except Exception:
                 pass
-        for key, default in (("users", {}), ("conversations", {}), ("messages", [])):
+        had_reads = isinstance(self._data.get("reads"), dict)
+        for key, default in (("users", {}), ("conversations", {}), ("messages", []), ("reads", {})):
             self._data.setdefault(key, default)
+        # 旧数据没有已读记录：把历史消息一次性视为已读，
+        # 避免升级后一打开首页就冒出大量未读。
+        if not had_reads and self._data["messages"]:
+            now = time.time()
+            self._data["reads"] = {}
+            for conv in self._data["conversations"].values():
+                for member in conv.get("members") or []:
+                    self._data["reads"].setdefault(member, {})[conv["id"]] = now
+            self._save()
 
     def _save(self) -> None:
         tmp = self.path + ".tmp"
@@ -121,8 +131,40 @@ class ImStore:
             self._save()
             return dict(conv)
 
+    def _unread_map(self, user_id: str) -> Dict[str, int]:
+        """按会话统计未读数：他人发来、且晚于本设备最后已读时间的消息。"""
+        reads = (self._data.get("reads") or {}).get(user_id) or {}
+        # 只统计「我参与的会话」，避免历史脏数据把别人的会话算进来
+        mine = {
+            c["id"]
+            for c in self._data["conversations"].values()
+            if user_id in (c.get("members") or [])
+        }
+        counts: Dict[str, int] = {}
+        for msg in self._data["messages"]:
+            if msg.get("sender") == user_id:
+                continue
+            cid = msg.get("conversation_id")
+            if cid not in mine:
+                continue
+            if (msg.get("ts") or 0) > (reads.get(cid) or 0):
+                counts[cid] = counts.get(cid, 0) + 1
+        return counts
+
+    def mark_read(self, user_id: str, conv_id: str, ts: float = 0) -> float:
+        """记录某设备在某会话的最后已读时间（只前进不后退）。"""
+        with self._lock:
+            per_user = self._data.setdefault("reads", {}).setdefault(user_id, {})
+            current = per_user.get(conv_id) or 0
+            target = max(current, ts or time.time())
+            if target > current:
+                per_user[conv_id] = target
+                self._save()
+            return target
+
     def list_conversations(self, user_id: str) -> List[Dict[str, Any]]:
         with self._lock:
+            unread = self._unread_map(user_id)
             out = []
             for conv in self._data["conversations"].values():
                 if user_id not in (conv.get("members") or []):
@@ -137,7 +179,7 @@ class ImStore:
                         "peer_name": peer_user.get("nickname", peer),
                         "last_message": last.get("body", "") if last else "",
                         "last_ts": last.get("ts", conv["created_at"]) if last else conv["created_at"],
-                        "unread": 0,
+                        "unread": unread.get(conv["id"], 0),
                     }
                 )
             out.sort(key=lambda c: -(c.get("last_ts") or 0))

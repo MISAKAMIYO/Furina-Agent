@@ -138,6 +138,10 @@ DSH_DEFAULTS = {
     "permission_mode": "danger-full-access",
     # 是否把主引擎已配置的 MCP 服务同步注入 DSH 内核（stdio / streamable-http）
     "mcp_bridge": True,
+    # 是否把工作区规则（AGENTS.md + 写权限约束）注入 DSH 人格提示词
+    "inject_workspace_rules": True,
+    # 是否把主引擎的技能清单注入 DSH 人格提示词（只给名字/描述，正文按需读取）
+    "inject_skills": True,
 }
 
 DSH_PERMISSION_MODES = ("danger-full-access", "workspace-write")
@@ -148,6 +152,59 @@ def _permission_mode(cfg: Optional[Dict[str, Any]] = None) -> str:
     c = cfg if cfg is not None else get_dsh_settings()
     mode = str(c.get("permission_mode") or "").strip()
     return mode if mode in DSH_PERMISSION_MODES else "danger-full-access"
+
+
+# 注入提示词的单段字符上限，避免把技能清单或 AGENTS.md 整段塞进 persona
+_DSH_INJECT_MAX_CHARS = 4000
+
+
+def _clip_text(text: str, limit: int = _DSH_INJECT_MAX_CHARS) -> str:
+    text = str(text or "").strip()
+    if len(text) <= limit:
+        return text
+    return text[:limit] + "\n…（已截断）"
+
+
+def _context_injection_text(cfg: Dict[str, Any]) -> str:
+    """拼装要注入 DSH persona 的上下文（工作区规则 + 技能清单）。
+
+    与主引擎共用同一份配置来源（工作区路径、技能目录），保证两个引擎看到的世界一致。
+    """
+    parts: List[str] = []
+
+    if cfg.get("inject_workspace_rules", True):
+        try:
+            from zhiyan_web.computer.services.workspace_manager import get_workspace_dir
+            ws = get_workspace_dir() or ""
+        except Exception:
+            ws = ""
+        ws = ws or (cfg.get("cwd") or "").strip() or env_dsh_cwd()
+        lines = ["**工作区规则:**", "- 工作目录（写入根目录）: %s" % ws,
+                 "- 只能写入该目录内的路径，越界写入会被沙箱策略拒绝；读取不受限。"]
+        # 工作区根目录下的 AGENTS.md 视为项目级规则
+        agents_md = os.path.join(ws, "AGENTS.md")
+        try:
+            if os.path.isfile(agents_md):
+                with open(agents_md, "r", encoding="utf-8", errors="replace") as f:
+                    body = _clip_text(f.read(), 3000)
+                if body:
+                    lines.append("")
+                    lines.append("**AGENTS.md（工作区约定，必须遵守）:**")
+                    lines.append(body)
+        except Exception as exc:
+            logger.debug("[DSH] 读取 AGENTS.md 失败: %s", exc)
+        parts.append("\n".join(lines))
+
+    if cfg.get("inject_skills", True):
+        try:
+            from zhiyan_web.skills.disclosure import format_skill_catalog
+            catalog = _clip_text(format_skill_catalog(), 3000)
+            if catalog:
+                parts.append(catalog)
+        except Exception as exc:
+            logger.debug("[DSH] 注入技能清单失败: %s", exc)
+
+    return "\n\n".join(p for p in parts if p.strip())
 
 
 def get_dsh_settings(s=None) -> Dict[str, Any]:
@@ -374,6 +431,10 @@ def _build_patch(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                     "Shell commands run through the 'pwsh' tool; use PowerShell-compatible syntax: "
                     "ls/pwd/cat/cp/mv/rm/mkdir/echo exist as aliases; chain with ';', "
                     "pipe with '|', and quote inline strings with single quotes.")
+    # 工作区规则 / 技能清单注入（可在设置页分别关闭）
+    injected = _context_injection_text(cfg)
+    if injected:
+        persona += "\n\n" + injected
     cwd = (cfg.get("cwd") or "").strip() or env_dsh_cwd()
     sess_root = os.path.normpath(
         (cfg.get("session_root") or "").strip() or os.path.join(DSH_RUNTIME, "sessions"))

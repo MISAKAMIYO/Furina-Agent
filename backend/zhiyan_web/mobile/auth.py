@@ -18,15 +18,20 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import secrets
 import threading
 import time
 from typing import Any, Dict, Optional
 
+logger = logging.getLogger(__name__)
+
 PAIR_TTL = 300          # 配对码有效期（秒）
 PAIR_MAX_ATTEMPTS = 5   # 单个配对码最多尝试次数
-TOKEN_TTL = 90 * 86400  # 设备 token 有效期（秒）
+# 设备 token 有效期（秒）；0 = 长期有效。
+# 手机端只要设备没被撤销就一直可用，不再因为过期被迫重新配对。
+TOKEN_TTL = 0
 
 
 def _b64e(raw: bytes) -> str:
@@ -44,6 +49,7 @@ class DeviceStore:
         self._lock = threading.RLock()
         self._data: Dict[str, Any] = {"secret": "", "devices": {}}
         self._codes: Dict[str, Dict[str, Any]] = {}
+        self._last_save = 0.0
         self._load()
 
     # ── 持久化 ────────────────────────────────────────────────
@@ -53,14 +59,28 @@ class DeviceStore:
             try:
                 with open(self.path, "r", encoding="utf-8") as f:
                     data = json.load(f)
-                if isinstance(data, dict):
+                if isinstance(data, dict) and data.get("secret"):
                     self._data = data
-            except Exception:
-                pass
+                else:
+                    logger.warning("设备表内容异常，按损坏处理：%s", self.path)
+                    self._backup_broken()
+            except Exception as exc:
+                # 文件损坏/半写时不能直接覆盖：先备份，保住最后一份可用数据
+                logger.error("读取设备表失败（%s）：%s", self.path, exc)
+                self._backup_broken()
         if not self._data.get("secret"):
+            # 换密钥等于让所有已配对手机的 token 立刻失效，这里必须留痕
             self._data["secret"] = secrets.token_hex(32)
             self._save()
+            logger.warning("设备表无密钥，已生成新密钥：%s（旧 token 全部失效，需重新配对）", self.path)
         self._data.setdefault("devices", {})
+
+    def _backup_broken(self) -> None:
+        try:
+            if os.path.isfile(self.path):
+                os.replace(self.path, self.path + ".broken")
+        except Exception:
+            pass
 
     def _save(self) -> None:
         tmp = self.path + ".tmp"
@@ -104,8 +124,10 @@ class DeviceStore:
     def _sign(self, payload: str) -> str:
         return hmac.new(self.secret, payload.encode(), hashlib.sha256).hexdigest()
 
-    def issue_token(self, device_id: str, ttl: int = TOKEN_TTL) -> Dict[str, Any]:
-        exp = int(time.time()) + ttl
+    def issue_token(self, device_id: str, ttl: Optional[int] = None) -> Dict[str, Any]:
+        """签发设备 token；ttl<=0（默认）表示长期有效，只受设备撤销约束。"""
+        ttl = TOKEN_TTL if ttl is None else ttl
+        exp = 0 if ttl <= 0 else int(time.time()) + ttl
         payload = _b64e(json.dumps({"d": device_id, "exp": exp}, separators=(",", ":")).encode())
         return {"token": f"{payload}.{self._sign(payload)}", "expires_at": exp}
 
@@ -120,7 +142,8 @@ class DeviceStore:
             data = json.loads(_b64d(payload))
         except Exception:
             return None
-        if int(data.get("exp") or 0) < time.time():
+        exp = int(data.get("exp") or 0)
+        if exp and exp < time.time():   # exp=0 视为长期有效
             return None
         device = self._data["devices"].get(data.get("d"))
         if not device or device.get("revoked"):
@@ -141,8 +164,18 @@ class DeviceStore:
     def touch(self, device_id: str) -> None:
         with self._lock:
             item = self._data["devices"].get(device_id)
-            if item:
-                item["last_seen"] = time.time()
+            if not item:
+                return
+            item["last_seen"] = time.time()
+            # 每 60 秒最多落盘一次：既不让每个请求都写文件，
+            # 又保证电脑端重启后设备表里的最后在线时间不会丢。
+            now = time.time()
+            if now - self._last_save >= 60:
+                self._last_save = now
+                try:
+                    self._save()
+                except Exception as exc:
+                    logger.warning("保存设备表失败：%s", exc)
 
     def list_devices(self) -> list:
         with self._lock:

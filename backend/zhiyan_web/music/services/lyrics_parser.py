@@ -68,6 +68,37 @@ def _normalize(text: str) -> str:
     return text
 
 
+def _has_cjk(text: str) -> bool:
+    """是否包含中日韩文字（用于区分译文与原文）"""
+    return bool(re.search(r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]', text or ''))
+
+
+def _is_latin_only(text: str) -> bool:
+    """是否只含拉丁字母 / 数字 / 标点（用于识别罗马音行）"""
+    return bool(text) and not _has_cjk(text) and bool(re.search(r'[A-Za-z]', text))
+
+
+def _pick_track_slot(base: Dict, text: str) -> str:
+    """同一时间戳出现多行时，判断这一行该放到哪个轨道。
+
+    - 含 CJK 而正文不含：译文（tr）
+    - 纯拉丁且有歌词正文：罗马音（romaji）
+    - 其余按 tr -> romaji 顺序补位
+    """
+    base_text = str(base.get("text") or "")
+    has_tr = bool(str(base.get("tr") or "").strip())
+    has_roma = bool(str(base.get("romaji") or "").strip())
+    if _has_cjk(text) and not _has_cjk(base_text):
+        return "tr"
+    if _is_latin_only(text) and _has_cjk(base_text):
+        return "romaji"
+    if not has_tr:
+        return "tr"
+    if not has_roma:
+        return "romaji"
+    return ""
+
+
 class LyricsParser:
     """
     歌词解析器
@@ -188,10 +219,92 @@ class LyricsParser:
                         lyrics.append({"time": 0.0, "text": line})
             
             lyrics.sort(key=lambda x: x['time'])
+            # 双语 / 多轨 LRC 常见写法：同一时间戳连续多行。
+            # 第一行视为正文，后续按语言特征并入译文（tr）或罗马音（romaji）。
+            lyrics = LyricsParser._merge_same_time(lyrics)
         except Exception as e:
             logger.error(f"解析LRC文本失败: {e}")
         
         return lyrics
+
+    @staticmethod
+    def _merge_same_time(lyrics: List[Dict]) -> List[Dict]:
+        """把同一时间戳的连续多行合并成一条（正文 + tr + romaji）。"""
+        merged: List[Dict] = []
+        for item in lyrics:
+            text = str(item.get("text") or "").strip()
+            if not text:
+                continue
+            prev = merged[-1] if merged else None
+            if prev is not None and abs(float(prev.get("time") or 0) - float(item.get("time") or 0)) < 0.001:
+                # 译文与原文相同时不再重复展示（网易云部分歌曲的 tlyric 会照抄原文）
+                if text == str(prev.get("text") or "").strip():
+                    continue
+                slot = _pick_track_slot(prev, text)
+                if slot == "tr":
+                    prev["tr"] = text
+                elif slot == "romaji":
+                    prev["romaji"] = text
+                # 槽位已满的重复行直接丢弃，避免同一行重复出现
+                continue
+            merged.append(item)
+        return merged
+
+    @staticmethod
+    def attach_track(lyrics: List[Dict], track_text: str, field: str) -> int:
+        """把一条独立歌词轨（译文 / 罗马音）按时间对齐到主歌词上。
+
+        参数:
+            lyrics: 主歌词列表（会被就地修改）
+            track_text: 该轨的 LRC 文本
+            field: "tr" 或 "romaji"
+
+        返回:
+            int: 成功对齐的行数
+        """
+        extra = LyricsParser.parse_lrc_text(track_text or "")
+        if not lyrics or not extra:
+            return 0
+        attached = 0
+        for line in extra:
+            text = str(line.get("text") or "").strip()
+            if not text:
+                continue
+            t = float(line.get("time") or 0)
+            best = None
+            best_delta = 0.35  # 容差 350ms，容忍两轨时间轴的小偏差
+            for base in lyrics:
+                delta = abs(float(base.get("time") or 0) - t)
+                if delta <= best_delta:
+                    best_delta = delta
+                    best = base
+            if best is not None and not str(best.get(field) or "").strip():
+                # 与正文完全相同的「译文」不展示
+                if text != str(best.get("text") or "").strip():
+                    best[field] = text
+                    attached += 1
+        return attached
+
+    @staticmethod
+    def build_multi_lrc(lyrics: List[Dict]) -> str:
+        """把多轨歌词重新序列化成 LRC 文本（同时间戳连续多行）。
+
+        这样保存到本地 .lrc 后，再次解析仍能还原出 tr / romaji。
+        """
+        def _fmt(t: float) -> str:
+            m = int(t // 60)
+            s = t - m * 60
+            return "[%02d:%05.2f]" % (m, s)
+
+        out = []
+        for line in lyrics:
+            stamp = _fmt(float(line.get("time") or 0))
+            out.append(stamp + str(line.get("text") or ""))
+            if str(line.get("tr") or "").strip():
+                out.append(stamp + str(line["tr"]).strip())
+            if str(line.get("romaji") or "").strip():
+                out.append(stamp + str(line["romaji"]).strip())
+        return "\n".join(out)
     
     # ──────────────── 本地查找 ────────────────
     
@@ -307,6 +420,46 @@ class LyricsParser:
     # ──────────────── 异步网络搜索 ────────────────
     
     @staticmethod
+    def _norm_key(text: str) -> str:
+        """歌名/歌手归一化：去括号注释、标点与空格，便于宽松比对。"""
+        if not text:
+            return ""
+        s = str(text).lower()
+        s = re.sub(r"[\(（\[【].*?[\)）\]】]", "", s)
+        s = re.sub(r"[^\w\u4e00-\u9fff]+", "", s)
+        return s.strip()
+
+    @staticmethod
+    def _pick_candidate(candidates, name_of, artist_of, title: str, artist: str):
+        """在搜索结果里挑与请求最匹配的一条，避免下载到别人的歌词。
+
+        歌名不匹配直接丢弃（串歌的根源就在这）；歌手命中加分，歌手不符减分。
+        没有任何候选通过歌名校验时返回 None，交给下一个歌词源继续找。
+        """
+        want_title = LyricsParser._norm_key(title)
+        want_artist = LyricsParser._norm_key(artist)
+        best, best_score = None, -1
+        for cand in candidates:
+            have_title = LyricsParser._norm_key(name_of(cand) or "")
+            if not have_title:
+                continue
+            if want_title:
+                if have_title == want_title:
+                    score = 60
+                elif want_title in have_title or have_title in want_title:
+                    score = 40
+                else:
+                    continue
+            else:
+                score = 20
+            have_artist = LyricsParser._norm_key(artist_of(cand) or "")
+            if want_artist and have_artist:
+                score += 30 if (want_artist in have_artist or have_artist in want_artist) else -15
+            if score > best_score:
+                best, best_score = cand, score
+        return best
+
+    @staticmethod
     async def search_lyrics_online(title: str, artist: str = "") -> Tuple[List[Dict], str]:
         """
         从网络异步搜索歌词（多源依次尝试）
@@ -320,9 +473,27 @@ class LyricsParser:
         """
         if not title:
             return [], "none"
-        
+
+        # 1. 网易云：一次拿 lrc + tlyric + romalrc，三轨对齐后一起返回
+        try:
+            full = await LyricsParser._search_from_netease_full(title, artist)
+            if full and full.get("lrc"):
+                lyrics = LyricsParser.parse_lrc_text(
+                    LyricsParser._clean_lrc_text(full["lrc"]))
+                if lyrics:
+                    if full.get("tlyric"):
+                        LyricsParser.attach_track(lyrics, full["tlyric"], "tr")
+                    if full.get("romalrc"):
+                        LyricsParser.attach_track(lyrics, full["romalrc"], "romaji")
+                    logger.info(f"网络歌词搜索成功 [网易云音乐]: {title}，共 {len(lyrics)} 行")
+                    LyricsParser._save_lyrics(title, LyricsParser.build_multi_lrc(lyrics))
+                    return lyrics, "netease"
+        except asyncio.TimeoutError:
+            logger.warning(f"歌词搜索超时 [网易云音乐]: {title}")
+        except Exception as e:
+            logger.debug(f"歌词搜索源失败 [网易云音乐]: {e}")
+
         sources = [
-            ("netease", LyricsParser._search_from_netease),
             ("qq", LyricsParser._search_from_qqmusic),
             ("kugou", LyricsParser._search_from_kugou),
             ("lrclib", LyricsParser._search_from_lrclib),
@@ -337,8 +508,8 @@ class LyricsParser:
                     if lyrics:
                         logger.info(f"网络歌词搜索成功 [{SOURCE_NAMES.get(source_name, source_name)}]: "
                                     f"{title}，共 {len(lyrics)} 行")
-                        # 保存到本地缓存
-                        LyricsParser._save_lyrics(title, lrc_text)
+                        # 保存到本地缓存（多轨时按同时间戳多行落盘）
+                        LyricsParser._save_lyrics(title, LyricsParser.build_multi_lrc(lyrics))
                         return lyrics, source_name
             except asyncio.TimeoutError:
                 logger.warning(f"歌词搜索超时 [{SOURCE_NAMES.get(source_name, source_name)}]: {title}")
@@ -348,52 +519,62 @@ class LyricsParser:
         return [], "none"
     
     @staticmethod
-    async def _search_from_netease(title: str, artist: str) -> Optional[str]:
-        """从网易云音乐搜索歌词"""
+    async def _search_from_netease_full(title: str, artist: str) -> Optional[Dict[str, str]]:
+        """从网易云音乐一次拿全三条歌词轨（原文 / 译文 / 罗马音）。
+
+        返回: {"lrc": str, "tlyric": str, "romalrc": str}；找不到返回 None。
+        """
         client = _get_http_client()
         keyword = f"{artist} {title}".strip()
-        
-        # 搜索歌曲
-        search_url = (
-            f"https://netease-cloud-music-api-five-roan-25.vercel.app/search"
-            f"?keywords={quote(keyword)}&type=1&limit=5"
-        )
-        
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Referer": "https://music.163.com",
+        }
+
         try:
-            resp = await client.get(search_url, headers={
-                'Referer': 'https://music.163.com/',
-                'Origin': 'https://music.163.com',
-            })
+            resp = await client.get(
+                "https://music.163.com/api/search/get",
+                params={"s": keyword, "type": 1, "offset": 0, "limit": 5},
+                headers=headers,
+            )
             if resp.status_code != 200:
                 return None
-            data = resp.json()
-            
-            songs = data.get('result', {}).get('songs', [])
+            songs = resp.json().get('result', {}).get('songs', [])
             if not songs:
                 return None
-            
-            song_id = songs[0].get('id')
+            best = LyricsParser._pick_candidate(
+                songs[:10],
+                lambda s: s.get('name', ''),
+                lambda s: " ".join(a.get('name', '') for a in (s.get('artists') or [])),
+                title,
+                artist,
+            )
+            if not best:
+                logger.info(f"网易云没有找到歌名对得上的版本: {title} - {artist}")
+                return None
+            song_id = best.get('id')
             if not song_id:
                 return None
-            
-            # 获取歌词
-            lrc_url = f"https://netease-cloud-music-api-five-roan-25.vercel.app/lyric?id={song_id}"
-            resp2 = await client.get(lrc_url, headers={
-                'Referer': 'https://music.163.com/',
-                'Origin': 'https://music.163.com',
-            })
+
+            resp2 = await client.get(
+                f"https://music.163.com/api/song/lyric?id={song_id}&lv=-1&kv=-1&tv=-1&rv=-1",
+                headers=headers,
+            )
             if resp2.status_code != 200:
                 return None
-            lrc_data = resp2.json()
-            
-            lrc = lrc_data.get('lrc', {}).get('lyric', '')
-            if lrc:
-                return lrc
+            data = resp2.json()
+            lrc = (data.get('lrc') or {}).get('lyric', '') or ''
+            if not lrc.strip():
+                return None
+            return {
+                "lrc": lrc,
+                "tlyric": (data.get('tlyric') or {}).get('lyric', '') or '',
+                "romalrc": (data.get('romalrc') or {}).get('lyric', '') or '',
+            }
         except Exception as e:
-            logger.debug(f"网易云搜索失败: {e}")
-        
+            logger.debug(f"网易云多轨歌词搜索失败: {e}")
         return None
-    
+
     @staticmethod
     async def _search_from_qqmusic(title: str, artist: str) -> Optional[str]:
         """从QQ音乐搜索歌词"""
@@ -433,8 +614,17 @@ class LyricsParser:
             
             if not song_list:
                 return None
-            
-            songmid = song_list[0].get('songmid')
+            best = LyricsParser._pick_candidate(
+                song_list[:10],
+                lambda s: s.get('songname') or s.get('title') or '',
+                lambda s: " ".join(x.get('name', '') for x in (s.get('singer') or [])),
+                title,
+                artist,
+            )
+            if not best:
+                logger.info(f"QQ音乐没有找到歌名对得上的版本: {title} - {artist}")
+                return None
+            songmid = best.get('songmid')
             if not songmid:
                 return None
             
@@ -483,8 +673,25 @@ class LyricsParser:
             items = data.get('data', [])
             if not items:
                 return None
-            
-            song_hash = items[0].get('hash')
+
+            def _kg_title(it) -> str:
+                return (it.get('songname') or it.get('SongName') or
+                        it.get('filename') or it.get('FileName') or '')
+
+            def _kg_artist(it) -> str:
+                return it.get('singername') or it.get('SingerName') or ''
+
+            pool = items[:10]
+            if any(_kg_title(it) for it in pool):
+                best = LyricsParser._pick_candidate(pool, _kg_title, _kg_artist, title, artist)
+                if not best:
+                    logger.info(f"酷狗没有找到歌名对得上的版本: {title} - {artist}")
+                    return None
+            else:
+                # 结构里拿不到歌名，无法校验，保持旧行为以免整源失效
+                best = pool[0]
+
+            song_hash = best.get('hash')
             if not song_hash:
                 return None
             
@@ -595,8 +802,17 @@ class LyricsParser:
                 logger.debug(f"LRClib搜索无结果: {title} - {artist}")
                 return None
 
-            # 取第一个匹配结果
-            best = results[0]
+            # 取歌名/歌手都对得上的那一条，避免拿错歌
+            best = LyricsParser._pick_candidate(
+                results[:10],
+                lambda r: r.get('trackName', ''),
+                lambda r: r.get('artistName', ''),
+                title,
+                artist,
+            )
+            if not best:
+                logger.info(f"LRClib没有找到歌名对得上的版本: {title} - {artist}")
+                return None
             result = LyricsParser._extract_lrclib_lyrics(best)
             if result:
                 logger.info(f"LRClib搜索匹配成功: {title} - {artist} -> {best.get('trackName', '?')}")
@@ -710,7 +926,7 @@ class LyricsParser:
         
         # 1. 网易云音乐 (与 Furina Agent 相同 API)
         try:
-            netease_results = await LyricsParser._search_netease_multi(keyword)
+            netease_results = await LyricsParser._search_netease_multi(keyword, title, artist)
             results.extend(netease_results)
         except Exception as e:
             logger.debug(f"网易云多源搜索失败: {e}")
@@ -766,11 +982,12 @@ class LyricsParser:
         return unique_results
     
     @staticmethod
-    async def _search_netease_multi(keyword: str) -> List[Dict]:
+    async def _search_netease_multi(keyword: str, title: str = "", artist: str = "") -> List[Dict]:
         """
         从网易云音乐搜索歌词（多结果，与 Furina Agent 相同的 API）
-        
-        使用 music.163.com 官方 API 搜索，返回前 5 个结果
+
+        使用 music.163.com 官方 API 搜索，返回前 5 个结果。
+        传了 title 就只保留歌名对得上的候选，避免列表里混进别的歌。
         """
         client = _get_http_client()
         results = []
@@ -797,7 +1014,19 @@ class LyricsParser:
             songs = data.get("result", {}).get("songs", [])
             if not songs:
                 return results
-            
+
+            if title:
+                want = LyricsParser._norm_key(title)
+
+                def _title_ok(song) -> bool:
+                    nt = LyricsParser._norm_key(song.get("name", ""))
+                    return bool(nt) and (nt == want or want in nt or nt in want)
+
+                songs = [s for s in songs if _title_ok(s)]
+                if not songs:
+                    logger.info(f"网易云多源搜索没有歌名对得上的版本: {title} - {artist}")
+                    return results
+
             for song in songs[:5]:
                 song_id = song.get("id")
                 if not song_id:
@@ -808,7 +1037,7 @@ class LyricsParser:
                 artist_name = artists[0].get("name", "") if artists else ""
                 
                 # 获取歌词 (与 Furina Agent 相同的 API)
-                lrc_url = f"https://music.163.com/api/song/lyric?id={song_id}&lv=-1&kv=-1&tv=-1"
+                lrc_url = f"https://music.163.com/api/song/lyric?id={song_id}&lv=-1&kv=-1&tv=-1&rv=-1"
                 try:
                     lrc_resp = await client.get(lrc_url, headers=headers)
                     if lrc_resp.status_code != 200:
@@ -822,6 +1051,19 @@ class LyricsParser:
                         lyrics = lrc_data["tlyric"]["lyric"]
                     
                     if lyrics:
+                        # 有译文 / 罗马音时合并成多轨 LRC，用户在候选列表里选中即双语
+                        try:
+                            parsed = LyricsParser.parse_lrc_text(lyrics)
+                            tlyric = (lrc_data.get("tlyric") or {}).get("lyric", "") or ""
+                            romalrc = (lrc_data.get("romalrc") or {}).get("lyric", "") or ""
+                            if parsed and (tlyric.strip() or romalrc.strip()):
+                                if tlyric.strip():
+                                    LyricsParser.attach_track(parsed, tlyric, "tr")
+                                if romalrc.strip():
+                                    LyricsParser.attach_track(parsed, romalrc, "romaji")
+                                lyrics = LyricsParser.build_multi_lrc(parsed)
+                        except Exception as e:
+                            logger.debug(f"合并多轨歌词失败: {song_name}: {e}")
                         results.append({
                             "title": song_name,
                             "artist": artist_name,

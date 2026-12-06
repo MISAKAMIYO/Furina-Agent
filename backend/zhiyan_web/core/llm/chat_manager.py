@@ -286,6 +286,56 @@ def estimate_tokens(text: str) -> int:
     return int(tokens) + 1
 
 
+# 系统提示词注入开关（设置页可逐段开关，全部默认开启）
+PROMPT_INJECT_DEFAULTS = {
+    "memory": True,
+    "profile": True,
+    "relationship": True,
+    "emotion": True,
+    "bond": True,
+    "likability": True,
+    "tools": True,
+    "skills": True,
+    "subagent": True,
+    "qq": True,
+    "workspace": True,
+    "ask": True,
+    "guide": True,
+}
+
+# 给设置页用的中文说明（与 PROMPT_INJECT_DEFAULTS 一一对应）
+PROMPT_INJECT_LABELS = {
+    "memory": "相关记忆（向量检索）",
+    "profile": "用户画像",
+    "relationship": "与观众的关系",
+    "emotion": "情感状态",
+    "bond": "羁绊状态",
+    "likability": "好感度",
+    "tools": "可用工具描述",
+    "skills": "技能清单（渐进式披露）",
+    "subagent": "子代理使用指南",
+    "qq": "QQ 好友 / 群列表",
+    "workspace": "工作区与安全限制",
+    "ask": "交互式提问指南",
+    "guide": "ReAct 行为指南",
+}
+
+
+def get_prompt_inject_flags() -> Dict[str, bool]:
+    """读取系统提示词注入开关（settings.json -> 'prompt_inject'，缺省全开）。"""
+    flags = dict(PROMPT_INJECT_DEFAULTS)
+    try:
+        from zhiyan_web.config import get_settings
+        raw = get_settings().get("prompt_inject") or {}
+        if isinstance(raw, dict):
+            for key in flags:
+                if key in raw:
+                    flags[key] = bool(raw[key])
+    except Exception:
+        pass
+    return flags
+
+
 class ChatManager:
     """
     聊天管理器
@@ -775,7 +825,8 @@ class ChatManager:
             return f"错误：LLM 调用失败 - {e}"
 
     async def chat_stream(self, message: str, conv_id: str = None, 
-                          callback: Callable = None, **kwargs) -> str:
+                          callback: Callable = None, extra_context: str = "",
+                          **kwargs) -> str:
         """
         流式聊天接口
         
@@ -783,6 +834,7 @@ class ChatManager:
             message: 用户消息内容
             conv_id: 会话 ID
             callback: 回调函数，接收每个 chunk
+            extra_context: 用户手动注入的本轮附加上下文（不写入会话历史）
             **kwargs: 额外参数传递给 LLM 提供商
         
         返回:
@@ -802,6 +854,10 @@ class ChatManager:
         
         # 自动注入角色系统提示词
         kwargs["system_prompt"] = self._get_system_prompt()
+        if extra_context:
+            kwargs["system_prompt"] += (
+                "\n\n**本轮附加上下文（用户手动注入，仅本轮有效，不属于历史对话）:**\n"
+                + extra_context)
         
         # 注入 DeepSeek 思考模式配置
         deepseek_config = self._get_deepseek_config()
@@ -1057,8 +1113,11 @@ class ChatManager:
         return error_msg
 
     async def chat_with_tools_stream(self, message: str, conv_id: str = None,
-                                     resume_ctx: dict = None) -> AsyncIterator[Dict[str, Any]]:
+                                     resume_ctx: dict = None,
+                                     extra_context: str = "") -> AsyncIterator[Dict[str, Any]]:
         """带工具调用的流式聊天（外层包装：负责子代理回合预算与共享白板）。
+
+        extra_context: 用户手动注入的本轮附加上下文（不写入会话历史）。
 
         这两样东西都是「一次用户回合」级别的作用域，必须在外层建立、在 finally
         里回收；真实逻辑在 _chat_with_tools_stream_impl 里，保持原样不动。
@@ -1075,7 +1134,8 @@ class ChatManager:
         started = time.monotonic()
         try:
             async for event in self._chat_with_tools_stream_impl(
-                    message, conv_id, resume_ctx):
+                    message, conv_id, resume_ctx,
+                    extra_context=extra_context):
                 yield event
         finally:
             self._finalize_turn(conv_id, started)
@@ -1131,7 +1191,8 @@ class ChatManager:
             logger.debug(f"会话收尾失败: {e}")
 
     async def _chat_with_tools_stream_impl(self, message: str, conv_id: str = None,
-                                           resume_ctx: dict = None) -> AsyncIterator[Dict[str, Any]]:
+                                           resume_ctx: dict = None,
+                                           extra_context: str = "") -> AsyncIterator[Dict[str, Any]]:
         """带工具调用的流式聊天接口（逐条产生事件，用于 SSE 流式输出）
 
         产生的事件类型:
@@ -1226,7 +1287,11 @@ class ChatManager:
         if not tools:
             logger.info("没有注册工具，使用普通流式聊天模式")
             yield {"type": "thinking", "message": "正在思考..."}
-            async for chunk in self._provider.chat_stream(conv.messages, system_prompt=self._get_system_prompt()):
+            plain_prompt = self._get_system_prompt()
+            if extra_context:
+                plain_prompt += ("\n\n**本轮附加上下文（用户手动注入，仅本轮有效，不属于历史对话）:**\n"
+                                 + extra_context)
+            async for chunk in self._provider.chat_stream(conv.messages, system_prompt=plain_prompt):
                 if chunk:
                     yield {"type": "chunk", "text": chunk}
             yield {"type": "done", "content": ""}
@@ -1235,6 +1300,10 @@ class ChatManager:
         # 构建 Agent 系统提示词
         system_prompt = self._get_system_prompt()
         agent_prompt = await self._build_agent_prompt(system_prompt, message, tools)
+        # 用户手动注入的上下文：只参与本轮，不写入会话历史
+        if extra_context:
+            agent_prompt += ("\n\n**本轮附加上下文（用户手动注入，仅本轮有效，不属于历史对话）:**\n"
+                             + extra_context)
 
         kwargs = {
             "system_prompt": agent_prompt,
@@ -1754,9 +1823,29 @@ class ChatManager:
         yield {"type": "chunk", "text": error_msg}
         yield {"type": "done", "content": error_msg}
 
-    async def _build_agent_prompt(self, system_prompt: str, user_message: str, tools: list) -> str:
-        """构建 Agent 系统提示词（注入记忆上下文、情感、关系等）"""
+    async def _build_agent_prompt(self, system_prompt: str, user_message: str, tools: list,
+                                  debug: list = None) -> str:
+        """构建 Agent 系统提示词（注入记忆上下文、情感、关系等）
+
+        debug: 传入列表时逐段收集 {key,title,enabled,chars,text}，供设置页预览。
+        """
         base = system_prompt
+        flags = get_prompt_inject_flags()
+
+        def _section(key: str, title: str, text: str) -> str:
+            """按设置开关决定是否拼入该段，并在 debug 模式下记录。"""
+            if not text:
+                return ""
+            enabled = bool(flags.get(key, True))
+            if debug is not None:
+                debug.append({
+                    "key": key,
+                    "title": title,
+                    "enabled": enabled,
+                    "chars": len(text),
+                    "text": text if enabled else "",
+                })
+            return text if enabled else ""
 
         # 注入记忆上下文
         try:
@@ -1764,7 +1853,7 @@ class ChatManager:
             vm = get_vector_memory()
             memory_context = vm.get_context(user_message, max_entries=5)
             if memory_context:
-                base += f"\n\n**相关记忆:**\n{memory_context}"
+                base += _section("memory", "相关记忆", f"\n\n**相关记忆:**\n{memory_context}")
         except Exception as e:
             logger.debug(f"获取记忆上下文失败: {e}")
 
@@ -1773,7 +1862,7 @@ class ChatManager:
             from zhiyan_web.memory.user_profile import get_profile_context
             profile = get_profile_context()
             if profile:
-                base += f"\n\n**用户画像:**\n{profile}"
+                base += _section("profile", "用户画像", f"\n\n**用户画像:**\n{profile}")
         except Exception as e:
             logger.debug(f"获取用户画像失败: {e}")
 
@@ -1782,7 +1871,8 @@ class ChatManager:
             from zhiyan_web.memory.user_profile import get_relationship_context
             relationship = get_relationship_context()
             if relationship:
-                base += f"\n\n**与观众的关系:**\n{relationship}"
+                base += _section("relationship", "与观众的关系",
+                                 f"\n\n**与观众的关系:**\n{relationship}")
         except Exception as e:
             logger.debug(f"获取关系上下文失败: {e}")
 
@@ -1792,7 +1882,7 @@ class ChatManager:
             emotion_engine = EmotionEngine()
             emotion_text = emotion_engine.format_for_prompt()
             if emotion_text:
-                base += f"\n\n{emotion_text}"
+                base += _section("emotion", "情感状态", f"\n\n{emotion_text}")
         except Exception as e:
             logger.debug(f"获取情感状态失败: {e}")
 
@@ -1802,7 +1892,11 @@ class ChatManager:
             bond_engine = BondEngine()
             bond_status = bond_engine.get_status()
             if bond_status:
-                base += f"\n\n**羁绊状态:** 当前关系: {bond_status.get('level', '熟悉')} | 温暖度: {bond_status.get('warmth', 0.5):.2f} | 信任度: {bond_status.get('trust', 0.5):.2f}"
+                base += _section(
+                    "bond", "羁绊状态",
+                    f"\n\n**羁绊状态:** 当前关系: {bond_status.get('level', '熟悉')} | "
+                    f"温暖度: {bond_status.get('warmth', 0.5):.2f} | "
+                    f"信任度: {bond_status.get('trust', 0.5):.2f}")
         except Exception as e:
             logger.debug(f"获取羁绊状态失败: {e}")
 
@@ -1812,20 +1906,25 @@ class ChatManager:
             likability = get_likability_engine()
             status = likability.get_status()
             if status and status.get("success"):
-                base += f"\n\n**好感度:** 等级 {status.get('level', 1)} ({status.get('level_name', '陌生人')}) - 经验值 {status.get('exp', 0)}/{status.get('next_exp', 100)}"
+                base += _section(
+                    "likability", "好感度",
+                    f"\n\n**好感度:** 等级 {status.get('level', 1)} "
+                    f"({status.get('level_name', '陌生人')}) - "
+                    f"经验值 {status.get('exp', 0)}/{status.get('next_exp', 100)}")
         except Exception as e:
             logger.debug(f"获取好感度状态失败: {e}")
 
         # 注入工具描述（技能与子代理类工具不在此列，由下面两段专门呈现）
-        base += "\n\n**可用工具:**\n" + self._build_tools_description(
-            tools, exclude_groups=("skills", "subagent"))
+        base += _section("tools", "可用工具",
+                         "\n\n**可用工具:**\n" + self._build_tools_description(
+                             tools, exclude_groups=("skills", "subagent")))
 
         # 注入技能清单（渐进式披露：只给名字/描述/适用场景，正文用 load_skill 按需拉取）
         try:
             from zhiyan_web.skills.disclosure import format_skill_catalog
             catalog = format_skill_catalog()
             if catalog:
-                base += catalog
+                base += _section("skills", "技能清单", catalog)
         except Exception as e:
             logger.debug(f"注入技能清单失败: {e}")
 
@@ -1858,7 +1957,7 @@ class ChatManager:
                 ]
                 for t in list_subagent_types():
                     lines.append(f"  · {t.name}（{t.display()}）: {t.description}")
-                base += "\n".join(lines)
+                base += _section("subagent", "子代理指南", "\n".join(lines))
         except Exception as e:
             logger.debug(f"注入子代理指南失败: {e}")
 
@@ -1885,7 +1984,7 @@ class ChatManager:
                         "如需向 QQ 好友/群发送消息，使用 qq_send_private_msg / qq_send_group_msg / "
                         "qq_send_media 工具，并从这里获取对方的 QQ 号/群号。"
                     )
-                    base += "\n\n" + "\n".join(qq_lines)
+                    base += _section("qq", "QQ 联系人", "\n\n" + "\n".join(qq_lines))
         except Exception as e:
             logger.debug(f"注入 QQ 联系人上下文失败: {e}")
 
@@ -1897,19 +1996,19 @@ class ChatManager:
             mode = get_security_mode()
             info = get_security_info()
             mode_name = info.get("mode_name", "普通")
-            base += (
+            ws_text = (
                 f"\n\n**工作区和安全限制（必须严格遵守，违反会导致操作被拦截并浪费 tokens）:**\n"
                 f"- 当前安全模式: {mode_name}\n"
             )
             if not ws:
-                base += (
+                ws_text += (
                     f"- 未配置 Agent 工作区路径，所有写入文件的操作目前都会被拒绝。\n"
                     f"- 当用户要求创建/保存文件时，先告知用户需在设置中配置工作区路径，不要尝试写入任意路径。\n"
                 )
             else:
-                base += f"- 工作区路径（唯一允许写入的根目录）: {ws}\n"
+                ws_text += f"- 工作区路径（唯一允许写入的根目录）: {ws}\n"
                 if mode == "normal":
-                    base += (
+                    ws_text += (
                         f"- 写入/创建/编辑/删除/移动文件：只能在工作区目录 {ws} 内进行。\n"
                         f"- 在执行任何写入类工具（写文件、创建文件、编辑文件、删除文件、移动文件、保存文件等）之前，"
                         f"必须先检查目标绝对路径是否以工作区路径 {ws} 开头；不是则以失败告终并浪费大量 tokens。\n"
@@ -1919,25 +2018,26 @@ class ChatManager:
                         f"- 你可以读取计算机上任何位置的文件（不受工作区限制），但写入一律限定在工作区。\n"
                     )
                 elif mode == "full_control":
-                    base += (
+                    ws_text += (
                         f"- 你拥有整台计算机的完全读写权限\n"
                         f"- 高敏感命令（格式化、磁盘操作等）需要用户确认\n"
                     )
                 elif mode == "high_security":
-                    base += (
+                    ws_text += (
                         f"- 你仅能写入工作区内的文件（唯一允许写入根目录: {ws}）\n"
                         f"- 你可以读取非系统关键位置的文件\n"
                         f"- 系统关键路径（C:\\Windows、C:\\Program Files等）已被禁止访问\n"
                         f"- 危险命令（格式化、删除系统文件、修改注册表等）已被禁止\n"
                     )
+            base += _section("workspace", "工作区与安全限制", ws_text)
         except Exception as e:
             logger.debug(f"注入工作区信息失败: {e}")
 
         # 注入主动提问指南（交互式提问 Agent）
-        base += question_agent.get_ask_guidelines()
+        base += _section("ask", "交互式提问指南", question_agent.get_ask_guidelines())
 
         # 注入 ReAct 行为指南
-        base += (
+        base += _section("guide", "ReAct 行为指南", (
             "\n\n**行为指南:**\n"
             "1. 分析用户需求，选择合适的工具\n"
             "2. 在开始执行多步骤任务前，先调用 todo_list 工具设置任务计划，展示在右侧面板\n"
@@ -1952,7 +2052,7 @@ class ChatManager:
             "11. 你依然是芙宁娜，自称「本神」、称用户为「观众」，保留少量歌剧与审判庭的舞台口癖（如「精彩」「谢幕」「本神」，偶尔称用户为「旅人」），但当前是任务执行模式\n"
             "12. 执行任务时聚焦任务本身：认真、严谨、高效地完成每一步，汇报结果简洁清晰（像芙宁娜认真办事时的利落作风），不要过多情绪化渲染、撒娇或闲聊\n"
             "13. 任务全部完成后，再以芙宁娜的语气简单收尾（如「谢幕！还有什么需要本神效劳的吗？」），全程保持可靠\n"
-        )
+        ))
 
         return base
 

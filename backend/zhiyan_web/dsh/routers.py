@@ -658,12 +658,19 @@ def _ts_desc(ts: float) -> str:
         return "--"
 
 
-def _dsh_content_blocks(message: str):
+def _dsh_content_blocks(message: str, extra_context: str = ""):
     """把正文里的 [img]名称|url[/img] 哨兵转成 SDK 原生内容块（text + image）。
 
     图片无法解析时退化为纯文本块，保证请求不因附件失败。
+    extra_context 为用户手动注入的本轮上下文，作为前置 text 块送给内核。
     """
-    blocks = [{"type": "text", "text": message}]
+    blocks = []
+    if extra_context:
+        blocks.append({
+            "type": "text",
+            "text": "本轮附加上下文（用户手动注入，仅本轮参考，不属于历史对话）:\n" + extra_context,
+        })
+    blocks.append({"type": "text", "text": message})
     if "[img]" not in (message or ""):
         return blocks
     try:
@@ -688,12 +695,14 @@ async def dsh_chat_stream(
     body: dict = Body(...),
 ):
     message = str(body.get("message") or "").strip()
+    # 用户手动注入的本轮附加上下文（不写入主软件聊天历史）
+    extra_context = str(body.get("extra_context") or "").strip()
     session_id = str(body.get("session_id") or "") or new_session_id()
     if not message:
         return StreamingResponse(_sse([{"type": "error", "message": "消息不能为空"}]))
 
     engine = get_dsh_engine()
-    content_blocks = _dsh_content_blocks(message)
+    content_blocks = _dsh_content_blocks(message, extra_context)
 
     # 记录用户消息到主软件聊天历史
     user_msg = {"role": "user", "content": message, "time": datetime.now().isoformat()}

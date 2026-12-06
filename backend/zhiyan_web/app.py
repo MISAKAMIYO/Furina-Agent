@@ -863,6 +863,9 @@ class SettingsUpdate(BaseModel):
     
     # 上下文压缩配置
     context_compress: dict = None
+
+    # 系统提示词注入开关（记忆/画像/情感/工具/技能等逐段开关）
+    prompt_inject: dict = None
     
     # DSH (DeepSeek Harness) 内核对话引擎
     dsh: dict = None

@@ -122,6 +122,10 @@ def open_request(
         "conv_id": conv_id or "",
         "tool": tool_name,
         "args": args,
+        "permission": permission,
+        "target": target,
+        "detail": detail,
+        "reason": reason,
         "future": loop.create_future(),
         "created": time.time(),
     }
@@ -164,10 +168,33 @@ def decide(request_id: str, decision: str) -> bool:
     return True
 
 
-def pending_for_conv(conv_id: str) -> list:
-    """某会话里尚未处理的审批（供排查 / 前端重连时兜底）。"""
-    return [
-        {"id": rid, "tool": item["tool"], "created": item["created"]}
+def pending_requests(conv_id: str = "") -> list:
+    """列出尚未处理的审批请求，供手机端重进会话 / 点击审批通知时恢复审批卡。
+
+    只返回可直接下发给前端的公开字段，不暴露 asyncio.Future 与工具原始参数。
+    conv_id 为空时返回全部会话的待审批。
+    """
+    items = [
+        {
+            "id": rid,
+            "conv_id": item.get("conv_id", ""),
+            "tool": item.get("tool", ""),
+            "permission": item.get("permission", ""),
+            "target": item.get("target", ""),
+            "detail": item.get("detail", ""),
+            "reason": item.get("reason", ""),
+            "created": item.get("created", 0),
+        }
         for rid, item in _pending.items()
-        if item.get("conv_id") == (conv_id or "")
+        if (not conv_id or item.get("conv_id") == conv_id)
+        # 已 decide 但 wait 还没来得及收尾的条目不再算「待审批」，
+        # 否则重进页面会再弹一张已经处理过的卡。
+        and not item["future"].done()
     ]
+    items.sort(key=lambda x: x["created"])
+    return items
+
+
+def pending_for_conv(conv_id: str) -> list:
+    """某会话里尚未处理的审批（旧接口保留，字段与 pending_requests 一致）。"""
+    return pending_requests(conv_id)

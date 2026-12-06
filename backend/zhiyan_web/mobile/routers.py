@@ -17,29 +17,19 @@ from fastapi.responses import StreamingResponse
 
 from .auth import get_store
 from .events import bus, publish
+from .runs import runs
 
 router = APIRouter(prefix="/api/mobile", tags=["mobile"])
 
 MAX_TEXT = 8000
 
-# 当前正在生成的 Agent 任务（按 session_id），供 /chat/interrupt 精确取消
-_active_runs: Dict[str, asyncio.Task] = {}
 
-
-async def _pump(agen, queue: asyncio.Queue) -> None:
-    """把 Agent 异步流泵进队列；被取消时给消费者放一个哨兵。"""
-    try:
-        async for event in agen:
-            await queue.put(event)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:  # 异常也转成事件，客户端能看到原因
-        await queue.put({"type": "error", "message": str(exc)})
-    finally:
-        try:
-            queue.put_nowait(None)
-        except Exception:
-            pass
+async def _sse(events) -> Any:
+    """把事件流转成 SSE 文本；id 用 seq，方便客户端续传。"""
+    async for ev in events:
+        seq = int(ev.get("seq") or 0)
+        etype = str(ev.get("type") or "message")
+        yield f"id: {seq}\nevent: {etype}\ndata: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
 
 # ── 鉴权 ────────────────────────────────────────────────────────────
@@ -160,6 +150,17 @@ async def revoke_device(device_id: str, _: Dict[str, Any] = Depends(require_devi
     return {"status": "success", "revoked": device_id}
 
 
+@router.post("/token/refresh")
+async def refresh_token(device: Dict[str, Any] = Depends(require_device)):
+    """用现有 token 换一张新的（长期有效）。
+
+    手机端启动时静默调用，避免 token 到期后被迫重新配对；
+    设备被撤销时 require_device 直接 401，不会再发新 token。
+    """
+    token = get_store().issue_token(device["device_id"])
+    return {"status": "success", **token, "device_id": device["device_id"]}
+
+
 # ── 状态 ────────────────────────────────────────────────────────────
 @router.get("/status")
 async def mobile_status(device: Dict[str, Any] = Depends(require_device)):
@@ -259,50 +260,100 @@ async def chat_send(payload: Dict[str, Any], device: Dict[str, Any] = Depends(re
         conv = chat_manager.create_conversation()
         session_id = conv.id
     else:
-        # 不存在就 404，避免手机端静默落到默认会话
-        existing = {c["id"] for c in chat_manager.get_conversations_list()}
-        if session_id not in existing and session_id != getattr(chat_manager, "_default_conversation_id", None):
+        # 不存在就 404，避免手机端静默落到默认会话。
+        # 注意：这里必须查内存注册表，不能用 get_conversations_list()——
+        # 后者会过滤掉「新建但还没说话」的空白会话，导致手机端
+        # 「新建会话 → 发第一条消息」被误判为 404。
+        if not chat_manager.conversation_exists(session_id):
             raise HTTPException(status_code=404, detail="会话不存在")
 
-    queue: asyncio.Queue = asyncio.Queue()
-    pump = asyncio.create_task(_pump(chat_manager.chat_with_tools_stream(text, conv_id=session_id), queue))
-    _active_runs[session_id] = pump
+    # 生成任务独立于本次连接运行：手机端断开（锁屏 / 切网络 / 退回首页）
+    # 不再取消生成本身，重新进入时用 /chat/stream?after=N 接上即可。
+    done_text = {"full": ""}
 
-    async def event_generator():
-        seq = 0
-        full = ""
-        try:
-            while True:
-                event = await queue.get()
-                if event is None:
-                    break
-                seq += 1
-                event_type = event.get("type", "message")
-                event["seq"] = seq
-                event["session_id"] = session_id
-                # 需要手机端弹通知的事件同步广播一份
-                if event_type in ("approval_request", "question"):
-                    publish("approval.requested", session_id=session_id, title="需要授权", body=str(event.get("text") or event.get("message") or "")[:120])
-                yield f"id: {seq}\nevent: {event_type}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-                if event_type == "chunk":
-                    full += str(event.get("text") or "")
-                elif event_type == "done":
-                    publish("chat.done", session_id=session_id, title="回复完成", body=full[:80])
-        except asyncio.CancelledError:
-            publish("chat.cancelled", session_id=session_id, title="生成已停止", body="")
-            raise
-        except Exception as exc:  # 把异常也变成一条 SSE，手机端好展示
-            yield f"event: error\ndata: {json.dumps({'type': 'error', 'message': str(exc), 'session_id': session_id}, ensure_ascii=False)}\n\n"
-        finally:
-            _active_runs.pop(session_id, None)
-            if not pump.done():
-                pump.cancel()
+    def _on_event(ev: Dict[str, Any]) -> None:
+        event_type = str(ev.get("type") or "message")
+        # 需要手机端弹通知的事件同步广播一份
+        if event_type == "approval_request":
+            body = " · ".join(
+                b for b in (str(ev.get("tool") or ""), str(ev.get("target") or "")) if b
+            ) or str(ev.get("detail") or "")[:120]
+            publish(
+                "approval.requested",
+                session_id=session_id,
+                approval_id=str(ev.get("id") or ""),
+                title="需要授权",
+                body=body[:120],
+            )
+        elif event_type == "question":
+            publish(
+                "approval.requested",
+                session_id=session_id,
+                title="需要确认",
+                body=str(ev.get("text") or ev.get("message") or "")[:120],
+            )
+        elif event_type == "chunk":
+            done_text["full"] += str(ev.get("text") or "")
+        elif event_type == "done":
+            publish("chat.done", session_id=session_id, title="回复完成", body=done_text["full"][:80])
 
+    run = runs.start(
+        session_id,
+        chat_manager.chat_with_tools_stream(text, conv_id=session_id),
+        _on_event,
+    )
     return StreamingResponse(
-        event_generator(),
+        _sse(run.attach(0)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/chat/stream")
+async def chat_stream(
+    session_id: str = Query(default=""),
+    after: int = Query(default=0, ge=0),
+    _: Dict[str, Any] = Depends(require_device),
+):
+    """接上仍在进行的生成（含补发 seq > after 的事件）。
+
+    手机端重进聊天页、或 SSE 断线后调用；没有可续传的回合时返回 404，
+    客户端退回「拉历史消息」即可。
+    """
+    run = runs.get(session_id) if session_id else None
+    if not run:
+        raise HTTPException(status_code=404, detail="没有可续传的生成")
+    return StreamingResponse(
+        _sse(run.attach(after)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "Connection": "keep-alive", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/chat/run")
+async def chat_run_state(session_id: str = Query(default=""), _: Dict[str, Any] = Depends(require_device)):
+    """查询会话是否有进行中的生成，以及事件游标。"""
+    run = runs.get(session_id) if session_id else None
+    return {
+        "status": "success",
+        "running": bool(run and run.running),
+        "last_seq": int(run.seq) if run else 0,
+    }
+
+
+@router.get("/approvals")
+async def list_pending_approvals(
+    session_id: str = Query(default=""),
+    _: Dict[str, Any] = Depends(require_device),
+):
+    """列出仍挂起的审批请求。
+
+    手机端在「重进聊天页 / 点击审批通知」时调用，用它恢复被 UI 丢失的审批卡；
+    session_id 为空则返回全部会话的待审批。
+    """
+    from zhiyan_web.core.llm import approval_broker
+
+    return {"status": "success", "items": approval_broker.pending_requests(session_id)}
 
 
 @router.post("/approvals/{approval_id}")
@@ -324,17 +375,298 @@ async def chat_interrupt(payload: Dict[str, Any], _: Dict[str, Any] = Depends(re
     session_id = str(payload.get("session_id") or "").strip()
     if not session_id:
         raise HTTPException(status_code=400, detail="session_id 必填")
-    task = _active_runs.get(session_id)
-    if not task or task.done():
+    task = runs.get(session_id)
+    if not task or not task.running:
         return {"status": "success", "interrupted": False, "note": "当前没有进行中的生成"}
-    task.cancel()
+    runs.cancel(session_id)
     return {"status": "success", "interrupted": True, "session_id": session_id}
 
 
 @router.post("/chat/stop")
 async def chat_stop(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
-    """停止生成：客户端关闭 SSE 连接即可；这里回执给 UI 一个明确结果。"""
-    return {"status": "success", "note": "close the SSE connection to cancel"}
+    """停止生成：需要显式调用；仅关闭 SSE 连接不会中断生成（便于重连续传）。"""
+    session_id = str(payload.get("session_id") or "").strip()
+    stopped = runs.cancel(session_id) if session_id else False
+    return {"status": "success", "stopped": stopped}
+
+
+# ── 音乐播放器遥控 ──────────────────────────────────────────────────
+@router.get("/music/state")
+async def music_state(_: Dict[str, Any] = Depends(require_device)):
+    """读取电脑端音乐页上报的播放状态（标题 / 歌手 / 进度 / 当前歌词行等）。"""
+    from zhiyan_web.music.routers import music as music_api
+
+    return await music_api.get_now_playing()
+
+
+@router.post("/music/command")
+async def music_command(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    """下发播放控制：play / pause / toggle / next / prev / seek / volume / mode / fav。"""
+    from zhiyan_web.music.routers import music as music_api
+
+    return await music_api.push_music_command(payload)
+
+
+@router.get("/music/cover")
+async def music_cover(path: str = Query(default=""), _: Dict[str, Any] = Depends(require_device)):
+    """封面代理：/api/music/cover/xxx 只允许本机访问，手机带 token 从这里取图。"""
+    import os as _os
+
+    from fastapi.responses import FileResponse
+
+    from zhiyan_web.config.settings import COVERS_DIR
+
+    name = _os.path.basename((path or "").strip())
+    if not name:
+        raise HTTPException(status_code=400, detail="path 必填")
+    full = _os.path.join(COVERS_DIR, name)
+    if not _os.path.isfile(full):
+        raise HTTPException(status_code=404, detail="封面不存在")
+    return FileResponse(full)
+
+
+@router.get("/music/playlist")
+async def music_playlist(_: Dict[str, Any] = Depends(require_device)):
+    """电脑端曲库，供手机本地播放。"""
+    from zhiyan_web.music.routers.music import playlist_manager
+
+    items = [
+        {
+            "filename": song.get("filename", ""),
+            "title": song.get("title", ""),
+            "artist": song.get("artist", ""),
+            "cover": song.get("cover") or "",
+            "has_lyrics": bool(song.get("has_lyrics")),
+        }
+        for song in playlist_manager.get_songs()
+    ]
+    return {"status": "success", "items": items, "count": len(items)}
+
+
+# ── 五子棋 ──────────────────────────────────────────────────────────
+@router.post("/gomoku/new")
+async def gomoku_new(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.gomoku.services.gomoku_service import USER_ID, create_new_game
+
+    return create_new_game(USER_ID)
+
+
+@router.post("/gomoku/move")
+async def gomoku_move(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.gomoku.services.gomoku_service import USER_ID, make_move
+
+    game_id = str(payload.get("game_id") or "").strip()
+    if not game_id:
+        raise HTTPException(status_code=400, detail="game_id 必填")
+    try:
+        row = int(payload.get("row"))
+        col = int(payload.get("col"))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="row / col 必须是数字")
+    return make_move(game_id, USER_ID, row, col)
+
+
+@router.get("/gomoku/status/{game_id}")
+async def gomoku_status(game_id: str, _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.gomoku.services.gomoku_service import get_game_status
+
+    return get_game_status(game_id)
+
+
+# ── 记忆 / 知识库 ───────────────────────────────────────────────────
+@router.get("/memory/list")
+async def memory_list(
+    layer: str = Query(default=""),
+    limit: int = Query(default=200, ge=1, le=500),
+    _: Dict[str, Any] = Depends(require_device),
+):
+    from zhiyan_web.memory.routers.memory import list_memories
+
+    return await list_memories(layer=layer, limit=limit)
+
+
+@router.post("/memory/search")
+async def memory_search(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.memory.routers.memory import SearchRequest, search_memories
+
+    return await search_memories(SearchRequest(query=str(payload.get("query") or "")))
+
+
+@router.get("/knowledge/list")
+async def knowledge_list(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.knowledge.routers.knowledge import list_knowledge
+
+    return await list_knowledge()
+
+
+@router.post("/knowledge/search")
+async def knowledge_search(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.knowledge.routers.knowledge import SearchRequest, search_knowledge
+
+    return await search_knowledge(SearchRequest(query=str(payload.get("query") or "")))
+
+
+# ── 聊天记录搜索 ────────────────────────────────────────────────────
+@router.get("/chat/search")
+async def chat_search(
+    q: str = Query(default=""),
+    session_id: str = Query(default=""),
+    limit: int = Query(default=60, ge=1, le=200),
+    _: Dict[str, Any] = Depends(require_device),
+):
+    """按关键字搜索聊天记录；传 session_id 则只搜这个会话。"""
+    from zhiyan_web.core import chat_manager
+
+    keyword = (q or "").strip().lower()
+    if not keyword or not chat_manager:
+        return {"status": "success", "items": []}
+
+    conversations = (
+        [{"id": session_id, "title": ""}]
+        if session_id
+        else chat_manager.get_conversations_list()
+    )
+    hits: list = []
+    for conv in conversations:
+        cid = str(conv.get("id") or "")
+        if not cid:
+            continue
+        try:
+            messages = chat_manager.get_display_messages(cid)
+        except Exception:
+            continue
+        for msg in messages:
+            content = str(msg.get("content") or "")
+            if keyword not in content.lower():
+                continue
+            hits.append(
+                {
+                    "session_id": cid,
+                    "title": conv.get("title") or "对话",
+                    "role": msg.get("role") or "",
+                    "content": content[:300],
+                    "time": msg.get("time") or "",
+                }
+            )
+            if len(hits) >= limit:
+                return {"status": "success", "items": hits}
+    return {"status": "success", "items": hits}
+
+
+# ── 电脑状态与截屏 ──────────────────────────────────────────────────
+@router.get("/computer/info")
+async def computer_info(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.computer.services.executor import get_executor
+
+    return await get_executor().execute("get_system_info", {}, user_id="mobile")
+
+
+@router.get("/computer/processes")
+async def computer_processes(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.computer.services.executor import get_executor
+
+    return await get_executor().execute("list_processes", {}, user_id="mobile")
+
+
+@router.get("/computer/screenshot")
+async def computer_screenshot(_: Dict[str, Any] = Depends(require_device)):
+    """截一张电脑屏幕，直接回 PNG 给手机。"""
+    import os as _os
+
+    from fastapi.responses import FileResponse
+
+    from zhiyan_web.computer.services.executor import get_executor
+
+    result = await get_executor().execute("take_screenshot", {}, user_id="mobile")
+    data = result.get("result") if result.get("success") else None
+    path = str((data or {}).get("path") or "")
+    if not path or not _os.path.isfile(path):
+        raise HTTPException(status_code=500, detail="截屏失败")
+    return FileResponse(path, media_type="image/png")
+
+
+# ── 好感度 ──────────────────────────────────────────────────────────
+@router.get("/likability/status")
+async def likability_status(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.likability.routers.likability import get_likability_status
+
+    return await get_likability_status()
+
+
+@router.post("/likability/interact")
+async def likability_interact(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.likability.routers.likability import InteractRequest, interact
+
+    return await interact(InteractRequest(type=str(payload.get("type") or "chat")))
+
+
+# ── 图片生成 ────────────────────────────────────────────────────────
+@router.post("/imagegen/generate")
+async def imagegen_generate(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.imagegen.services.imagegen_service import USER_ID as IMAGEGEN_USER, generate_image
+
+    return generate_image(IMAGEGEN_USER, str(payload.get("prompt") or ""))
+
+
+@router.get("/imagegen/history")
+async def imagegen_history(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.imagegen.services.imagegen_service import USER_ID as IMAGEGEN_USER, get_imagegen_history
+
+    return get_imagegen_history(IMAGEGEN_USER)
+
+
+# ── 翻译 ────────────────────────────────────────────────────────────
+@router.get("/translate/languages")
+async def translate_languages(_: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.translate.routers.translate import SUPPORTED_LANGUAGES
+
+    return {"status": "success", "items": SUPPORTED_LANGUAGES}
+
+
+@router.post("/translate")
+async def translate_text(payload: Dict[str, Any], _: Dict[str, Any] = Depends(require_device)):
+    from zhiyan_web.translate.routers.translate import TranslateRequest, translate_text as do_translate
+
+    return await do_translate(
+        TranslateRequest(
+            text=str(payload.get("text") or ""),
+            source_lang=str(payload.get("source_lang") or "auto"),
+            target_lang=str(payload.get("target_lang") or "zh-CN"),
+        )
+    )
+
+
+@router.get("/music/stream")
+async def music_stream(filename: str = Query(default=""), token: str = Query(default="")):
+    """音频流：播放器不方便带 Authorization 头，这里改用 ?token= 校验；支持 Range 拖动。"""
+    import os as _os
+
+    from fastapi.responses import FileResponse
+
+    from zhiyan_web.config.settings import DATA_DIR, SONGS_DIR
+
+    if not get_store().verify_token(token):
+        raise HTTPException(status_code=401, detail="token 无效")
+    name = _os.path.basename((filename or "").strip())
+    if not name:
+        raise HTTPException(status_code=400, detail="filename 必填")
+    search_paths = [
+        SONGS_DIR,
+        _os.path.join(DATA_DIR, "plugins_data", "astrbot_plugin_music", "songs"),
+        _os.path.join(DATA_DIR, "Songs"),
+        _os.path.join(_os.path.dirname(DATA_DIR), "ZhiYan agent", "data", "Songs"),
+    ]
+    full = ""
+    for base in search_paths:
+        candidate = _os.path.join(base, name)
+        if _os.path.isfile(candidate):
+            full = candidate
+            break
+    if not full:
+        raise HTTPException(status_code=404, detail="音乐文件不存在")
+    return FileResponse(full)
+
+
 
 
 # ── 事件推送（WebSocket） ───────────────────────────────────────────

@@ -488,6 +488,14 @@ DEFAULT_SETTINGS = {
 # FFmpeg 配置
     "ffmpeg_path": "{DATA_DIR}/ffmpeg.exe",  # FFmpeg 可执行文件路径
 
+    # 系统提示词注入开关（设置页「系统提示词注入」逐段开关，True = 注入）
+    "prompt_inject": {
+        "memory": True, "profile": True, "relationship": True,
+        "emotion": True, "bond": True, "likability": True,
+        "tools": True, "skills": True, "subagent": True,
+        "qq": True, "workspace": True, "ask": True, "guide": True,
+    },
+
     "system_prompt": """你是芙宁娜（Furina），枫丹歌剧院的明星、审判庭的水神，如今以助手的身份陪在用户身边。
 
 【你的定位】

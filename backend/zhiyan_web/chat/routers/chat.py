@@ -892,6 +892,8 @@ async def agent_send_message_stream(message: Dict[str, Any]):
         StreamingResponse: SSE 事件流
     """
     content = message.get("content", "")
+    # 用户手动注入的本轮附加上下文（不写入会话历史）
+    extra_context = str(message.get("extra_context") or "").strip()
     if not content.strip():
         raise HTTPException(status_code=400, detail="消息内容不能为空")
 
@@ -935,7 +937,9 @@ async def agent_send_message_stream(message: Dict[str, Any]):
             if _is_demo_request(content):
                 agent_stream = cm.run_demo_stream(_active_session_id, content)
             else:
-                agent_stream = cm.chat_with_tools_stream(content, conv_id=_active_session_id)
+                agent_stream = cm.chat_with_tools_stream(
+                    content, conv_id=_active_session_id,
+                    extra_context=extra_context)
             async for event in agent_stream:
                 event_type = event.get("type", "")
                 if event_type == "done":
@@ -1399,7 +1403,8 @@ async def chat_websocket(websocket: WebSocket):
                         )
                     
                     response = await get_chat_manager().chat_stream(
-                        message, conv_id=_active_session_id, callback=callback)
+                        message, conv_id=_active_session_id, callback=callback,
+                        extra_context=str(data.get("extra_context") or "").strip())
 
                 # 广播完整消息
                 ai_msg = {"role": "assistant", "content": full_response, "time": datetime.now().isoformat()}
@@ -1543,4 +1548,81 @@ async def search_chat_files(q: str = "", limit: int = 30):
         "total": len(files),
         "count": len(matched[:limit]),
         "files": matched[:limit],
+    }
+
+
+# ============= 手动注入上下文：读取工作区文件片段 =============
+
+_CTX_FILE_MAX_BYTES = 200 * 1024
+
+
+@router.get("/context/file")
+async def read_context_file(path: str = "", limit: int = 20000):
+    """读取工作区内的文本文件，供「手动注入上下文」使用。
+
+    只读、限制在工作区内、按字符数截断，避免把大文件整段塞进系统提示词。
+
+    参数: path 相对工作区的路径, limit 返回字符上限
+    返回: {ok, path, size, chars, truncated, text}
+    """
+    rel = str(path or "").strip()
+    if not rel:
+        raise HTTPException(status_code=400, detail="缺少文件路径")
+    root = os.path.realpath(_workspace_root_for_index())
+    full = os.path.realpath(os.path.join(root, rel))
+    if full != root and not full.startswith(root + os.sep):
+        raise HTTPException(status_code=403, detail="只能选择工作区内的文件")
+    if not os.path.isfile(full):
+        raise HTTPException(status_code=404, detail="文件不存在")
+    try:
+        size = os.path.getsize(full)
+        if size > _CTX_FILE_MAX_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="文件过大（%d KB），请改用更小的片段或直接粘贴" % (size // 1024))
+        with open(full, "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="读取失败: %s" % e)
+    try:
+        limit = max(200, min(int(limit or 20000), 60000))
+    except (TypeError, ValueError):
+        limit = 20000
+    truncated = len(text) > limit
+    if truncated:
+        text = text[:limit]
+    return {
+        "ok": True,
+        "path": rel.replace("\\", "/"),
+        "size": size,
+        "chars": len(text),
+        "truncated": truncated,
+        "text": text,
+    }
+
+
+@router.get("/prompt-preview")
+async def prompt_preview(q: str = ""):
+    """调试预览：这一轮的系统提示词由哪些注入段组成、各自是否启用。
+
+    与真实对话共用同一个 _build_agent_prompt，只是额外收集每段文本。
+    """
+    from zhiyan_web.core.llm.chat_manager import get_prompt_inject_flags
+
+    cm = get_chat_manager()
+    base = cm._get_system_prompt()
+    try:
+        tools = cm._get_registered_tools()
+    except Exception:
+        tools = []
+    sections: list = []
+    final = await cm._build_agent_prompt(base, q or "", tools, debug=sections)
+    return {
+        "base": base,
+        "flags": get_prompt_inject_flags(),
+        "sections": sections,
+        "chars": len(final),
+        "final": final[:60000],
     }
