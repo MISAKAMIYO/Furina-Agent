@@ -19,6 +19,16 @@ Kotlin + Jetpack Compose 原生客户端，连接电脑端 `Furina Agent` 的 `/
 13. **设置内配对（启动即首页）**：启动直接进「消息」页；地址/配对码/扫码/测试连接/断开都在「我 → 连接电脑」里；地址与 token 保存在手机本地（加密存储 + `last_host`），重启后自动恢复。
 
 ## 怎么构建
+
+> Release 包需要本地签名：在 `android/keystore.properties` 写
+> `storeFile=../../../keys/furina-release.jks`、`storePassword`、`keyAlias`、`keyPassword`。
+> 该文件和 keystore 都已 gitignore，不会进仓库；没有它时 `assembleRelease` 产出未签名包。
+
+```bash
+./gradlew assembleDebug     # 调试包
+./gradlew assembleRelease   # 签名包（需要 keystore.properties）
+```
+
 1. 安装 Android Studio（或命令行 SDK），JDK 17。
 2. 用 Android Studio 打开本目录（`android/`），等待 Gradle 同步。
 3. 连手机（USB 调试）→ Run，或 `./gradlew assembleDebug` 产出 `app/build/outputs/apk/debug/app-debug.apk`。
