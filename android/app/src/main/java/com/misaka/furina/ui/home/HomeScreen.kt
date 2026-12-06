@@ -12,13 +12,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -26,6 +30,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.BadgedBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,8 +47,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
+import com.misaka.furina.data.MobileEvents
 import com.misaka.furina.service.EventService
 import com.misaka.furina.ui.components.CartoonButton
 import com.misaka.furina.ui.components.CartoonRow
@@ -55,25 +66,53 @@ import com.misaka.furina.ui.settings.PairingSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
-data class ImConv(val id: String, val peer: String, val title: String, val preview: String, val lastTs: Long)
+data class ImConv(val id: String, val peer: String, val title: String, val preview: String, val lastTs: Long, val unread: Int)
 data class ImUser(val id: String, val nickname: String, val agent: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Unit) {
+fun HomeScreen(
+    onOpenAgentSessions: () -> Unit,
+    onOpenIm: (String, String) -> Unit,
+    onOpenMusic: () -> Unit = {},
+    onOpenGomoku: () -> Unit = {},
+    onOpenMemory: () -> Unit = {},
+    onOpenComputer: () -> Unit = {},
+    onOpenLikability: () -> Unit = {},
+    onOpenImageGen: () -> Unit = {},
+    onOpenTranslate: () -> Unit = {},
+    onQuickChat: (String, String, String) -> Unit = { _, _, _ -> }
+) {
     var tab by remember { mutableIntStateOf(0) }
     var connVersion by remember { mutableIntStateOf(0) }
+    var unreadTotal by remember { mutableIntStateOf(0) }
     val titles = listOf("消息", "通讯录", "我")
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = Color.White) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp
+            ) {
                 NavigationBarItem(
                     selected = tab == 0,
                     onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.Chat, contentDescription = null) },
+                    icon = {
+                        BadgedBox(badge = {
+                            if (unreadTotal > 0) {
+                                Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                    Text(
+                                        if (unreadTotal > 99) "99+" else "$unreadTotal",
+                                        color = MaterialTheme.colorScheme.onError,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            }
+                        }) { Icon(Icons.Default.Chat, contentDescription = null) }
+                    },
                     label = { Text("消息") }
                 )
                 NavigationBarItem(
@@ -93,7 +132,21 @@ fun HomeScreen(onOpenAgentSessions: () -> Unit, onOpenIm: (String, String) -> Un
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad)) {
             when (tab) {
-                0 -> ConversationsTab(connVersion, onOpenAgentSessions, onOpenIm) { tab = 2 }
+                0 -> ConversationsTab(
+                    connVersion = connVersion,
+                    onOpenAgentSessions = onOpenAgentSessions,
+                    onOpenIm = onOpenIm,
+                    onOpenMusic = onOpenMusic,
+                    onOpenGomoku = onOpenGomoku,
+                    onOpenMemory = onOpenMemory,
+                    onOpenComputer = onOpenComputer,
+                    onOpenLikability = onOpenLikability,
+                    onOpenImageGen = onOpenImageGen,
+                    onOpenTranslate = onOpenTranslate,
+                    onQuickChat = onQuickChat,
+                    onUnread = { unreadTotal = it },
+                    onGotoSettings = { tab = 2 }
+                )
                 1 -> ContactsTab(connVersion, onOpenIm, onGotoSettings = { tab = 2 })
                 else -> ProfileTab(
                     onPaired = { connVersion++ },
@@ -129,12 +182,38 @@ private fun ConversationsTab(
     connVersion: Int,
     onOpenAgentSessions: () -> Unit,
     onOpenIm: (String, String) -> Unit,
+    onOpenMusic: () -> Unit,
+    onOpenGomoku: () -> Unit,
+    onOpenMemory: () -> Unit,
+    onOpenComputer: () -> Unit,
+    onOpenLikability: () -> Unit,
+    onOpenImageGen: () -> Unit,
+    onOpenTranslate: () -> Unit,
+    onQuickChat: (String, String, String) -> Unit,
+    onUnread: (Int) -> Unit,
     onGotoSettings: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<ImConv>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var quick by remember { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+
+    fun startQuickChat() {
+        val text = quick.trim()
+        if (text.isBlank() || creating) return
+        creating = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { Api.createSession(text.take(18)) } }
+                .onSuccess { id ->
+                    quick = ""
+                    onQuickChat(id, text.take(18), text)
+                }
+                .onFailure { error = it.message ?: "新建会话失败" }
+            creating = false
+        }
+    }
 
     suspend fun fetch(): List<ImConv> = withContext(Dispatchers.IO) {
         val arr = Api.imConversations()
@@ -145,7 +224,8 @@ private fun ConversationsTab(
                 o.optString("peer"),
                 o.optString("peer_name", o.optString("title", "对话")),
                 o.optString("last_message"),
-                (o.optDouble("last_ts", 0.0) * 1000).toLong()
+                (o.optDouble("last_ts", 0.0) * 1000).toLong(),
+                o.optInt("unread", 0)
             )
         }
     }
@@ -153,7 +233,12 @@ private fun ConversationsTab(
     fun load() {
         scope.launch {
             runCatching { fetch() }
-                .onSuccess { items = it; loading = false; error = "" }
+                .onSuccess {
+                    items = it
+                    loading = false
+                    error = ""
+                    onUnread(it.sumOf { c -> c.unread })
+                }
                 .onFailure { error = it.message ?: "加载失败"; loading = false }
         }
     }
@@ -162,12 +247,35 @@ private fun ConversationsTab(
         if (!AppContainer.isPaired) {
             loading = false
             items = emptyList()
+            onUnread(0)
             return@LaunchedEffect
         }
-        load()
-        while (true) {
-            kotlinx.coroutines.delay(5000)
-            runCatching { fetch() }.onSuccess { items = it; error = "" }
+        MobileEvents.start()
+        // 新消息由事件流即时刷新；15 秒兜底轮询应对断线/旧服务端
+        val listener: (JSONObject) -> Unit = { ev ->
+            if (ev.optString("type") == "message.new") load()
+        }
+        MobileEvents.addListener(listener)
+        try {
+            while (true) {
+                runCatching { fetch() }.onSuccess {
+                    items = it
+                    error = ""
+                    onUnread(it.sumOf { c -> c.unread })
+                }
+                kotlinx.coroutines.delay(15000)
+            }
+        } finally {
+            MobileEvents.removeListener(listener)
+        }
+    }
+
+    // 每次进入「消息」页（含从聊天页返回）都刷新：repeatOnLifecycle 会立刻执行一次，
+    // 再在切回前台时执行，未读数就不会停在旧值上。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (AppContainer.isPaired) load()
         }
     }
 
@@ -177,8 +285,8 @@ private fun ConversationsTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
@@ -188,12 +296,123 @@ private fun ConversationsTab(
             )
         }
 
+        // 快速对话：输入一句话直接开新会话并发送
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextField(
+                    value = quick,
+                    onValueChange = { quick = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = {
+                        Text(
+                            if (creating) "正在开新会话…" else "直接和芙宁娜说点什么…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        cursorColor = MaterialTheme.colorScheme.primary
+                    ),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { startQuickChat() },
+                            enabled = quick.isNotBlank() && !creating
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "发送",
+                                tint = if (quick.isNotBlank()) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                )
+            }
+        }
+
         item {
             CartoonRow(
                 title = "Furina Agent",
                 subtitle = "电脑上的智能助手 · 工具 / 审批",
                 onClick = onOpenAgentSessions,
                 avatar = Furina.proud
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "音乐播放器",
+                subtitle = "手机播放电脑曲库 · 支持后台播放",
+                onClick = onOpenMusic,
+                avatar = Furina.cheer,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "五子棋",
+                subtitle = "和芙宁娜对弈一局",
+                onClick = onOpenGomoku,
+                avatar = Furina.shy,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "记忆与知识库",
+                subtitle = "看看她记住了什么",
+                onClick = onOpenMemory,
+                avatar = Furina.think,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "电脑状态",
+                subtitle = "系统占用 · 进程 · 一键截屏",
+                onClick = onOpenComputer,
+                avatar = Furina.proud,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "好感度",
+                subtitle = "看看现在有多亲近",
+                onClick = onOpenLikability,
+                avatar = Furina.shy,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "图片生成",
+                subtitle = "写提示词，电脑出图",
+                onClick = onOpenImageGen,
+                avatar = Furina.sing,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
+            )
+        }
+
+        item {
+            CartoonRow(
+                title = "翻译",
+                subtitle = "中英日韩俄法互译",
+                onClick = onOpenTranslate,
+                avatar = Furina.wave,
+                trailing = { FurinaImage(Furina.hydro, 18.dp) }
             )
         }
 
@@ -228,11 +447,22 @@ private fun ConversationsTab(
                 items(items) { c ->
                     CartoonRow(
                         title = c.title,
-                        subtitle = c.preview.ifBlank { "（还没有消息）" },
+                        subtitle = listOf(imTimeText(c.lastTs), c.preview.ifBlank { "（还没有消息）" })
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · "),
                         onClick = { onOpenIm(c.id, c.title) },
                         avatar = Furina.wave,
                         trailing = {
-                            FurinaImage(Furina.hydro, 18.dp)
+                            if (c.unread > 0) {
+                                Badge(containerColor = MaterialTheme.colorScheme.error) {
+                                    Text(
+                                        if (c.unread > 99) "99+" else "${c.unread}",
+                                        color = MaterialTheme.colorScheme.onError
+                                    )
+                                }
+                            } else {
+                                FurinaImage(Furina.hydro, 18.dp)
+                            }
                         }
                     )
                 }
@@ -279,8 +509,8 @@ private fun ContactsTab(connVersion: Int, onOpenIm: (String, String) -> Unit, on
             TextButton(onClick = { load() }) { Text("重试") }
         }
         else -> LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -331,7 +561,7 @@ private fun ProfileTab(onPaired: () -> Unit, onDisconnected: () -> Unit) {
     if (showBattery) BatteryGuideDialog(onClose = { showBattery = false })
 
     LazyColumn(
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -408,4 +638,23 @@ private fun ProfileTab(onPaired: () -> Unit, onDisconnected: () -> Unit) {
             )
         }
     }
+}
+
+/** 会话时间：今天显示时刻，昨天显示「昨天」，更早显示月日。 */
+private fun imTimeText(ts: Long): String {
+    if (ts <= 0) return ""
+    val now = java.util.Calendar.getInstance()
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+    fun sameDay(a: java.util.Calendar, b: java.util.Calendar) =
+        a.get(java.util.Calendar.YEAR) == b.get(java.util.Calendar.YEAR) &&
+            a.get(java.util.Calendar.DAY_OF_YEAR) == b.get(java.util.Calendar.DAY_OF_YEAR)
+    val fmt = java.text.SimpleDateFormat("", java.util.Locale.getDefault())
+    if (sameDay(now, then)) {
+        fmt.applyPattern("HH:mm")
+        return fmt.format(then.time)
+    }
+    val yesterday = (now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+    if (sameDay(yesterday, then)) return "昨天"
+    fmt.applyPattern(if (then.get(java.util.Calendar.YEAR) == now.get(java.util.Calendar.YEAR)) "M月d日" else "yyyy/M/d")
+    return fmt.format(then.time)
 }

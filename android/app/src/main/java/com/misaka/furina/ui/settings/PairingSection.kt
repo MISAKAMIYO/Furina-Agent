@@ -27,6 +27,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
+import com.misaka.furina.data.MobileEvents
+import com.misaka.furina.service.EventService
 import com.misaka.furina.ui.components.CartoonButton
 import com.misaka.furina.ui.components.Furina
 import com.misaka.furina.ui.pair.QrScannerDialog
@@ -142,6 +144,7 @@ fun PairingSection(onPaired: () -> Unit) {
                                 val res = Api.pair(code.trim(), deviceId, AppContainer.deviceName)
                                 AppContainer.saveSession(base, res.getString("token"), AppContainer.deviceName)
                                 runCatching { Api.imRegister(AppContainer.deviceName) }
+                                runCatching { MobileEvents.start() }
                             }
                         }.onSuccess {
                             message = "配对成功"
@@ -167,6 +170,27 @@ fun PairingSection(onPaired: () -> Unit) {
 
             if (AppContainer.isPaired) {
                 TextButton(onClick = {
+                    val base = host.trim().trimEnd('/')
+                    if (base.isBlank()) { message = "先填地址"; ok = false; return@TextButton }
+                    busy = true
+                    scope.launch {
+                        val good = withContext(Dispatchers.IO) { Api.verifyAt(base) }
+                        if (good) {
+                            AppContainer.moveTo(base)
+                            runCatching { MobileEvents.start() }
+                            message = "已换到新地址，配对保留"
+                            ok = true
+                            onPaired()
+                        } else {
+                            message = "这个地址不接受现有配对，检查地址或重新配对"
+                            ok = false
+                        }
+                        busy = false
+                    }
+                }) { Text("用现有配对连接此地址") }
+
+                TextButton(onClick = {
+                    runCatching { EventService.Controller.stop(ctx) }
                     AppContainer.clearSession()
                     message = "已断开"
                     ok = true

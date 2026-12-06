@@ -19,12 +19,24 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.misaka.furina.data.Api
 import com.misaka.furina.data.AppContainer
+import com.misaka.furina.data.MobileEvents
 import com.misaka.furina.ui.chat.ChatScreen
+import com.misaka.furina.ui.computer.ComputerScreen
 import com.misaka.furina.ui.home.HomeScreen
+import com.misaka.furina.ui.gomoku.GomokuScreen
 import com.misaka.furina.ui.im.ImChatScreen
+import com.misaka.furina.ui.imagegen.ImageGenScreen
+import com.misaka.furina.ui.likability.LikabilityScreen
+import com.misaka.furina.ui.memory.MemoryScreen
+import com.misaka.furina.ui.music.MusicRemoteScreen
+import com.misaka.furina.ui.music.MusicScreen
 import com.misaka.furina.ui.sessions.SessionListScreen
+import com.misaka.furina.ui.translate.TranslateScreen
 import com.misaka.furina.ui.theme.FurinaTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val openSession = androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -57,8 +69,12 @@ class MainActivity : ComponentActivity() {
                     }
                     // 已配对且开着后台推送 → 拉起前台服务
                     val bg = AppContainer.prefs.getBoolean("bg_push", true)
-                    if (AppContainer.isPaired && bg) {
-                        runCatching { EventService.Controller.start(ctx) }
+                    if (AppContainer.isPaired) {
+                        runCatching { MobileEvents.start() }
+                        if (bg) runCatching { EventService.Controller.start(ctx) }
+                        // 静默续签：把旧的有期限 token 换成长期 token，
+                        // 免得放久了过期又要重新扫码配对
+                        withContext(Dispatchers.IO) { runCatching { Api.refreshToken() } }
                     }
                 }
                 FurinaNavHost(
@@ -100,7 +116,17 @@ private fun FurinaNavHost(
         composable("home") {
             HomeScreen(
                 onOpenAgentSessions = { nav.navigate("sessions") },
-                onOpenIm = { id, title -> nav.navigate("imchat/$id?title=${Uri.encode(title)}") }
+                onOpenIm = { id, title -> nav.navigate("imchat/$id?title=${Uri.encode(title)}") },
+                onOpenMusic = { nav.navigate("music") },
+                onOpenGomoku = { nav.navigate("gomoku") },
+                onOpenMemory = { nav.navigate("memory") },
+                onOpenComputer = { nav.navigate("computer") },
+                onOpenLikability = { nav.navigate("likability") },
+                onOpenImageGen = { nav.navigate("imagegen") },
+                onOpenTranslate = { nav.navigate("translate") },
+                onQuickChat = { id, title, draft ->
+                    nav.navigate("chat/$id?title=${Uri.encode(title)}&draft=${Uri.encode(draft)}")
+                }
             )
         }
         composable(
@@ -127,16 +153,50 @@ private fun FurinaNavHost(
                 }
             )
         }
+        composable("music") {
+            MusicScreen(
+                onBack = { nav.popBackStack() },
+                onOpenRemote = { nav.navigate("music/remote") }
+            )
+        }
+        composable("music/remote") {
+            MusicRemoteScreen(onBack = { nav.popBackStack() })
+        }
+        composable("gomoku") {
+            GomokuScreen(onBack = { nav.popBackStack() })
+        }
+        composable("memory") {
+            MemoryScreen(onBack = { nav.popBackStack() })
+        }
+        composable("computer") {
+            ComputerScreen(onBack = { nav.popBackStack() })
+        }
+        composable("likability") {
+            LikabilityScreen(onBack = { nav.popBackStack() })
+        }
+        composable("imagegen") {
+            ImageGenScreen(onBack = { nav.popBackStack() })
+        }
+        composable("translate") {
+            TranslateScreen(onBack = { nav.popBackStack() })
+        }
         composable(
-            "chat/{sessionId}?title={title}",
+            "chat/{sessionId}?title={title}&draft={draft}",
             arguments = listOf(
                 navArgument("sessionId") { type = NavType.StringType },
-                navArgument("title") { type = NavType.StringType; defaultValue = "对话" }
+                navArgument("title") { type = NavType.StringType; defaultValue = "对话" },
+                navArgument("draft") { type = NavType.StringType; defaultValue = "" }
             )
         ) { entry ->
             val sessionId = entry.arguments?.getString("sessionId").orEmpty()
             val title = entry.arguments?.getString("title").orEmpty().ifBlank { "对话" }
-            ChatScreen(sessionId = sessionId, rawTitle = title, onBack = { nav.popBackStack() })
+            val draft = java.net.URLDecoder.decode(entry.arguments?.getString("draft").orEmpty(), "UTF-8")
+            ChatScreen(
+                sessionId = sessionId,
+                rawTitle = title,
+                initialText = draft,
+                onBack = { nav.popBackStack() }
+            )
         }
     }
 }

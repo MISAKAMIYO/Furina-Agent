@@ -1,10 +1,19 @@
 package com.misaka.furina.ui.components
 
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,21 +22,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.widget.Toast
 import com.misaka.furina.R
 
 /** 芙宁娜素材集中管理（均为透明 PNG，放在 drawable-nodpi）。 */
@@ -67,6 +84,117 @@ fun FurinaAvatar(size: Dp = 48.dp, res: Int = Furina.avatar) {
             .background(Color(0xFFEAF6FF)),
         contentScale = ContentScale.Crop
     )
+}
+
+/**
+ * 对话气泡：助手消息头像贴在气泡左上角，用户消息靠右无头像。
+ * 圆角 18dp + 朝向说话人的小尾巴，配色/字号向电脑端聊天页对齐。
+ * markdown = true 时按 Markdown 渲染；长按任意气泡可复制原文。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatBubble(
+    text: String,
+    mine: Boolean,
+    modifier: Modifier = Modifier,
+    avatar: Int = Furina.avatar,
+    avatarSize: Dp = 28.dp,
+    maxWidthFraction: Float = 0.78f,
+    markdown: Boolean = false
+) {
+    val shape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomEnd = if (mine) 6.dp else 18.dp,
+        bottomStart = if (mine) 18.dp else 6.dp
+    )
+    val clipboard = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val bubbleMax = maxWidth * maxWidthFraction
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top
+        ) {
+            if (!mine) {
+                // 头像与气泡首行对齐（顶部对齐，稍微下移 1dp 视觉更稳）
+                FurinaAvatar(avatarSize, avatar)
+                Spacer(Modifier.width(8.dp))
+            }
+            Box(
+                Modifier
+                    .padding(top = if (mine) 0.dp else 1.dp)
+                    .widthIn(max = bubbleMax)
+                    .then(if (mine) Modifier else Modifier.shadow(1.dp, shape))
+                    .background(
+                        if (mine) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                        shape
+                    )
+                    .then(
+                        if (mine) Modifier
+                        else Modifier.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), shape)
+                    )
+                    .combinedClickable(
+                        onClick = {},
+                        onLongClick = {
+                            clipboard.setText(AnnotatedString(text))
+                            Toast.makeText(ctx, "已复制", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
+            ) {
+                if (!mine && text.isBlank()) {
+                    TypingDots(MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (markdown) {
+                    MarkdownText(
+                        text,
+                        contentColor = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                    )
+                } else {
+                    Text(
+                        text,
+                        color = if (mine) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 等待回复时的三点跳动动画。 */
+@Composable
+private fun TypingDots(color: Color) {
+    val transition = rememberInfiniteTransition(label = "typing")
+    Row(
+        Modifier.height(18.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        repeat(3) { index ->
+            val alpha by transition.animateFloat(
+                initialValue = 0.25f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = keyframes {
+                        durationMillis = 900
+                        0.25f at (index * 150)
+                        1f at (index * 150 + 300)
+                        0.25f at 900
+                    },
+                    repeatMode = RepeatMode.Restart
+                ),
+                label = "dot$index"
+            )
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = alpha))
+            )
+        }
+    }
 }
 
 /** 卡通按钮：胶囊底 + 左侧 Q 版芙宁娜，点击有水波感。 */
@@ -160,7 +288,7 @@ fun CartoonRow(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically

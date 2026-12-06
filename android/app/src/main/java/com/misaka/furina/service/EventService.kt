@@ -3,6 +3,8 @@ package com.misaka.furina.service
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -50,12 +52,27 @@ class EventService : Service() {
                 return START_NOT_STICKY
             }
             else -> {
+                // 系统重启服务时 intent 为 null：用户关了后台推送就别再常驻
+                if (!AppContainer.prefs.getBoolean("bg_push", true)) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 stopped = false
-                startForeground(NOTIF_ID, NotifyCenter.serviceNotification(this))
+                startForegroundCompat()
                 connect()
             }
         }
         return START_STICKY
+    }
+
+    /** Android 14+ 起前台服务必须声明类型；这里用 remoteMessaging，避开 dataSync 的 6 小时限额。 */
+    private fun startForegroundCompat() {
+        val notification = NotifyCenter.serviceNotification(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
     }
 
     private fun wsUrl(): String? {
