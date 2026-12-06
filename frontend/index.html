@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Furina Agent Web</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=20261204qqoff">
+    <link rel="stylesheet" href="/static/css/style.css?v=20261205multilyrics">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" id="hljs-theme">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
@@ -294,6 +294,7 @@
                             </button>
                         </div>
                         <div class="chat-attach-list" id="chat-attach-list" style="display:none"></div>
+                        <div class="chat-ctx-list" id="chat-ctx-list" style="display:none"></div>
                         <div class="chat-approval-dock" id="chat-approval-dock" style="display:none;"></div>
                         <div class="chat-queue" id="chat-queue" style="display:none;">
                             <div class="chat-queue-head">
@@ -312,11 +313,33 @@
                                 <div class="cmd-palette-title">引用工作区文件</div>
                                 <div class="cmd-palette-list" id="at-palette-list"></div>
                             </div>
+                            <div class="ctx-inject-panel" id="ctx-inject-panel" style="display:none;">
+                                <div class="ctx-inject-head">
+                                    <span><i class="fas fa-layer-group"></i> 手动注入上下文 · 仅本轮生效，不写入历史</span>
+                                    <button class="ctx-inject-close" id="ctx-inject-close" title="关闭">&times;</button>
+                                </div>
+                                <textarea id="ctx-inject-text" rows="3" placeholder="粘贴文档片段、接口说明、报错日志…"></textarea>
+                                <div class="ctx-inject-actions">
+                                    <button class="btn btn-sm btn-secondary" id="ctx-file-toggle">
+                                        <i class="fas fa-folder-open"></i> 从工作区选择
+                                    </button>
+                                    <button class="btn btn-sm btn-primary" id="ctx-add-text">
+                                        <i class="fas fa-plus"></i> 加入本轮上下文
+                                    </button>
+                                </div>
+                                <div class="ctx-file-box" id="ctx-file-box" style="display:none;">
+                                    <input type="text" id="ctx-file-search" placeholder="搜索工作区文件…">
+                                    <div class="ctx-file-list" id="ctx-file-list"></div>
+                                </div>
+                            </div>
                             <textarea id="message-input" placeholder="输入消息，Enter 发送 / Shift+Enter 换行" rows="1"></textarea>
                             <div class="chat-input-toolbar">
                                 <div class="chat-input-tools">
                                     <button class="chat-input-tool-btn" id="attach-btn" title="添加附件（文件 / 图片）">
                                         <i class="fas fa-plus"></i>
+                                    </button>
+                                    <button class="chat-input-tool-btn" id="ctx-inject-btn" title="手动注入上下文（粘贴文本 / 选工作区文件，仅本轮生效）">
+                                        <i class="fas fa-layer-group"></i>
                                     </button>
                                     <button class="chat-input-tool-btn" id="voice-input-btn" title="语音输入（按住说话 / 点击开始）">
                                         <i class="fas fa-microphone"></i>
@@ -4347,8 +4370,7 @@
                                         也能提升模型选对工具的概率。选「全部工具」与历史行为一致。
                                     </div>
                                 </div>
-                                <div class="settings-section-title">子代理能力边界</div>
-                                <div class="settings-grid-2">
+                                <div class="settings-section-title">子代理能力边界</div>                                <div class="settings-grid-2">
                                     <div class="form-group">
                                         <label for="subagent-max-depth">嵌套深度上限</label>
                                         <div class="input-group">
@@ -4384,6 +4406,18 @@
                                         <div class="form-tips">本回合所有子代理累计的工具轮次上限，到顶后新的子代理会被拒绝。</div>
                                     </div>
                                 </div>
+                                <div class="settings-section-title">系统提示词注入</div>
+                                <div class="form-tips" style="margin-bottom:8px;">
+                                    关掉的段落不会出现在 Agent 的系统提示词里，可以省 token，也能减少角色扮演 / 情感状态对任务执行的干扰。
+                                    保存后对下一次对话立即生效。
+                                </div>
+                                <div class="prompt-inject-grid" id="prompt-inject-grid"></div>
+                                <div class="form-actions" style="margin-top:8px;">
+                                    <button class="btn btn-sm btn-secondary" onclick="previewPromptInjection()">
+                                        <i class="fas fa-eye"></i> 预览本轮注入
+                                    </button>
+                                </div>
+                                <pre class="prompt-inject-preview" id="prompt-inject-preview" style="display:none;"></pre>
                                 <div class="form-group">
                                     <label for="agent-workspace">Agent 工作区路径</label>
                                     <div class="input-group">
@@ -5084,7 +5118,7 @@
     </div>
 
     <script src="/static/vendor/mermaid/mermaid.min.js?v=20261115mmd"></script>
-    <script src="/static/js/app.js?v=20261204qqoff"></script>
+    <script src="/static/js/app.js?v=20261205multilyrics"></script>
 
     <!-- 通用对话框 -->
     <div class="dialog-overlay" id="dialog-overlay" onclick="closeDialog(event)">

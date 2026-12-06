@@ -51,6 +51,20 @@
         text-overflow: ellipsis;
         min-height: 20px;
     }
+    #line-sub {
+        font-size: 16px;
+        line-height: 1.45;
+        text-align: center;
+        color: rgba(255, 255, 255, .78);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    #line-sub .roma {
+        font-style: italic;
+        font-size: 14px;
+        color: rgba(255, 255, 255, .58);
+    }
     .w { transition: color .16s linear, text-shadow .2s linear; color: var(--ink-dim); }
     .w.on {
         color: var(--accent-2);
@@ -77,6 +91,7 @@
     <div id="meta"></div>
     <div id="status">等待播放</div>
     <div id="line-current">Furina 桌面歌词</div>
+    <div id="line-sub"></div>
     <div id="line-next">播放歌曲后这里会显示歌词</div>
 </div>
 <script>
@@ -109,11 +124,19 @@
                 var meta = document.getElementById('meta');
                 var status = document.getElementById('status');
                 var line = d.line || {};
-                var key = (line.text || '') + '|' + JSON.stringify(line.words || []);
+                var sub = document.getElementById('line-sub');
+                var key = (line.text || '') + '|' + (line.tr || '') + '|' + (line.romaji || '') +
+                    '|' + JSON.stringify(line.words || []);
                 if (key !== lastWords) {
                     lastWords = key;
                     cur.innerHTML = renderWords(line, Number(d.time) || 0);
                     nxt.textContent = d.next || '';
+                    if (sub) {
+                        var parts = [];
+                        if (line.romaji) parts.push('<span class="roma">' + esc(line.romaji) + '</span>');
+                        if (line.tr) parts.push(esc(line.tr));
+                        sub.innerHTML = parts.join('<br>');
+                    }
                 } else if ((line.words || []).length) {
                     // 只更新点亮状态，避免整行重建
                     var spans = cur.querySelectorAll('.w');

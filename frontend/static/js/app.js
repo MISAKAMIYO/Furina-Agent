@@ -2111,7 +2111,12 @@ function _postNowPlaying() {
             artist: (artistEl && artistEl.textContent.trim() !== 'Furina Music Player') ? artistEl.textContent.trim() : '',
             playing: !!isPlaying,
             time: Math.round(t * 1000) / 1000,
-            line: { text: line.text || '', words: line.words || [] },
+            line: {
+                text: line.text || '',
+                words: line.words || [],
+                tr: line.tr || '',
+                romaji: line.romaji || '',
+            },
             next: nextText,
         }),
     }).catch(function () { /* 上报失败不影响播放 */ });
@@ -2270,6 +2275,8 @@ function sendMessage(overrideContent) {
     let content = buildAttachContent(body);
     // `@路径` 在发送前展开成引用清单，模型据此用 read_file 精读
     content = _expandAtFileRefs(content);
+    // 手动注入的上下文：仅本轮有效，不写入会话历史
+    const extraContext = fromQueue ? '' : buildExtraContext();
 
     // 忙时排队（DSH 行为）：当前回合还没结束就先入队，done 之后自动续发
     if (!fromQueue && _currentAgentStream) {
@@ -2286,7 +2293,8 @@ function sendMessage(overrideContent) {
     if (window._dshMode) {
         _markMessageSent(rawContent);
         _clearQuoteReplyBar();
-        sendDshMessage(content);
+        clearInjectedContext();
+        sendDshMessage(content, extraContext);
         clearAttachedFiles();
         return;
     }
@@ -2295,7 +2303,8 @@ function sendMessage(overrideContent) {
     if (window._agentMode) {
         _markMessageSent(rawContent);
         _clearQuoteReplyBar();
-        sendAgentMessage(content);
+        clearInjectedContext();
+        sendAgentMessage(content, extraContext);
         clearAttachedFiles();
         return;
     }
@@ -2317,7 +2326,8 @@ function sendMessage(overrideContent) {
     clearAttachedFiles();
     
     try {
-        ws.send(JSON.stringify({ content, session_id: _currentSessionId() }));
+        ws.send(JSON.stringify({ content, session_id: _currentSessionId(), extra_context: extraContext }));
+        clearInjectedContext();
         _markMessageSent(rawContent);
         _clearQuoteReplyBar();
         createAiMessagePlaceholder();
@@ -2496,7 +2506,7 @@ async function _streamConsume(res) {
 }
 
 // DSH 内核模式发送消息（流式 SSE）
-async function sendDshMessage(content) {
+async function sendDshMessage(content, extraContext) {
     const input = document.getElementById('message-input');
     const sendBtn = document.getElementById('send-btn');
 
@@ -2525,7 +2535,7 @@ async function sendDshMessage(content) {
         const res = await fetch('/api/dsh/chat/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: content, session_id: sessionId }),
+            body: JSON.stringify({ message: content, session_id: sessionId, extra_context: extraContext || '' }),
             signal: _agentAbortController.signal,
         });
         if (!res.ok) {
@@ -2573,7 +2583,7 @@ async function sendDshMessage(content) {
 }
 
 // Agent 模式发送消息（流式 SSE）
-async function sendAgentMessage(content) {
+async function sendAgentMessage(content, extraContext) {
     const input = document.getElementById('message-input');
     const sendBtn = document.getElementById('send-btn');
     
@@ -2600,7 +2610,7 @@ async function sendAgentMessage(content) {
         const res = await fetch('/api/chat/agent-send-stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ content, session_id: _currentSessionId() }),
+            body: JSON.stringify({ content, session_id: _currentSessionId(), extra_context: extraContext || '' }),
             signal: _agentAbortController.signal,
         });
         
@@ -6222,6 +6232,177 @@ function initAtReferences() {
     input.addEventListener('blur', function () { setTimeout(_hideAtPalette, 150); });
 }
 
+// ============= 手动注入上下文（仅本轮生效，不写入历史） =============
+
+var _injectedContext = [];   // [{id, label, text}]
+var _ctxFiles = [];
+var _ctxFileTimer = null;
+
+function _ctxPanelEl() { return document.getElementById('ctx-inject-panel'); }
+function _ctxListEl() { return document.getElementById('chat-ctx-list'); }
+
+function toggleContextInject() {
+    var panel = _ctxPanelEl();
+    if (!panel) return;
+    var open = panel.style.display === 'block';
+    panel.style.display = open ? 'none' : 'block';
+    var box = document.getElementById('ctx-file-box');
+    if (open && box) box.style.display = 'none';
+    if (!open) {
+        var ta = document.getElementById('ctx-inject-text');
+        if (ta) ta.focus();
+    }
+}
+
+function closeContextInject() {
+    var panel = _ctxPanelEl();
+    if (panel) panel.style.display = 'none';
+    var box = document.getElementById('ctx-file-box');
+    if (box) box.style.display = 'none';
+}
+
+function addContextFromText() {
+    var ta = document.getElementById('ctx-inject-text');
+    var text = (ta && ta.value || '').trim();
+    if (!text) { showError('先粘贴要注入的内容'); return; }
+    _injectedContext.push({
+        id: 'ctx' + Date.now() + Math.random().toString(36).slice(2, 6),
+        label: '粘贴文本 · ' + text.length + ' 字',
+        text: text,
+    });
+    ta.value = '';
+    renderContextChips();
+    showToast('已加入本轮上下文', 'success');
+}
+
+function renderContextChips() {
+    var wrap = _ctxListEl();
+    if (!wrap) return;
+    wrap.style.display = _injectedContext.length ? 'flex' : 'none';
+    wrap.innerHTML = _injectedContext.map(function (c) {
+        return '<span class="ctx-chip" title="' + escapeHtml(String(c.text).slice(0, 300)) + '">' +
+            '<i class="fas fa-layer-group"></i>' +
+            '<span class="ctx-chip-label">' + escapeHtml(c.label) + '</span>' +
+            '<button class="ctx-chip-remove" data-id="' + c.id + '" title="移除">&times;</button></span>';
+    }).join('');
+    wrap.querySelectorAll('.ctx-chip-remove').forEach(function (btn) {
+        btn.addEventListener('click', function () { removeContextChip(btn.dataset.id); });
+    });
+}
+
+function removeContextChip(id) {
+    _injectedContext = _injectedContext.filter(function (c) { return c.id !== id; });
+    renderContextChips();
+}
+
+function clearInjectedContext() {
+    if (!_injectedContext.length) return;
+    _injectedContext = [];
+    renderContextChips();
+}
+
+// 拼成送给后端的 extra_context 文本（后端只把它拼进本轮系统提示词，不落历史）
+function buildExtraContext() {
+    if (!_injectedContext.length) return '';
+    return _injectedContext.map(function (c) {
+        return '【' + c.label + '】\n' + c.text;
+    }).join('\n\n');
+}
+
+function toggleContextFileBox() {
+    var box = document.getElementById('ctx-file-box');
+    if (!box) return;
+    var show = box.style.display === 'none' || !box.style.display;
+    box.style.display = show ? 'block' : 'none';
+    if (show) {
+        var search = document.getElementById('ctx-file-search');
+        if (search) search.focus();
+        _fetchCtxFiles(search ? search.value : '');
+    }
+}
+
+function _fetchCtxFiles(query) {
+    fetch('/api/chat/files?q=' + encodeURIComponent(query || '') + '&limit=20')
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+            _ctxFiles = (data && data.files) || [];
+            var list = document.getElementById('ctx-file-list');
+            if (!list) return;
+            if (!_ctxFiles.length) {
+                list.innerHTML = '<div class="ctx-file-empty">没有匹配的文件</div>';
+                return;
+            }
+            list.innerHTML = _ctxFiles.map(function (f, i) {
+                return '<button class="ctx-file-item" data-i="' + i + '">' +
+                    '<span class="ctx-file-path">' + escapeHtml(f.path) + '</span>' +
+                    '<span class="ctx-file-size">' + escapeHtml(formatFileSize(f.size || 0)) + '</span></button>';
+            }).join('');
+            list.querySelectorAll('.ctx-file-item').forEach(function (btn) {
+                btn.addEventListener('click', function () { _pickCtxFile(parseInt(btn.dataset.i, 10)); });
+            });
+        })
+        .catch(function () {
+            var list = document.getElementById('ctx-file-list');
+            if (list) list.innerHTML = '<div class="ctx-file-empty">读取文件列表失败</div>';
+        });
+}
+
+function _pickCtxFile(i) {
+    var f = _ctxFiles[i];
+    if (!f) return;
+    fetch('/api/chat/context/file?path=' + encodeURIComponent(f.path))
+        .then(function (r) {
+            return r.json().then(function (d) {
+                if (!r.ok) throw new Error((d && d.detail) || ('HTTP ' + r.status));
+                return d;
+            });
+        })
+        .then(function (d) {
+            _injectedContext.push({
+                id: 'ctx' + Date.now() + Math.random().toString(36).slice(2, 6),
+                label: f.path + ' · ' + (d.chars || 0) + ' 字' + (d.truncated ? '（已截断）' : ''),
+                text: '文件 ' + d.path + ' 内容:\n' + (d.text || ''),
+            });
+            renderContextChips();
+            var box = document.getElementById('ctx-file-box');
+            if (box) box.style.display = 'none';
+            showToast('已加入上下文：' + f.path, 'success');
+        })
+        .catch(function (e) { showError('读取文件失败: ' + e.message); });
+}
+
+function initContextInject() {
+    var btn = document.getElementById('ctx-inject-btn');
+    if (btn && !btn._ctxBound) {
+        btn._ctxBound = true;
+        btn.addEventListener('click', toggleContextInject);
+    }
+    var closeBtn = document.getElementById('ctx-inject-close');
+    if (closeBtn && !closeBtn._ctxBound) {
+        closeBtn._ctxBound = true;
+        closeBtn.addEventListener('click', closeContextInject);
+    }
+    var addBtn = document.getElementById('ctx-add-text');
+    if (addBtn && !addBtn._ctxBound) {
+        addBtn._ctxBound = true;
+        addBtn.addEventListener('click', addContextFromText);
+    }
+    var fileBtn = document.getElementById('ctx-file-toggle');
+    if (fileBtn && !fileBtn._ctxBound) {
+        fileBtn._ctxBound = true;
+        fileBtn.addEventListener('click', toggleContextFileBox);
+    }
+    var search = document.getElementById('ctx-file-search');
+    if (search && !search._ctxBound) {
+        search._ctxBound = true;
+        search.addEventListener('input', function () {
+            if (_ctxFileTimer) clearTimeout(_ctxFileTimer);
+            _ctxFileTimer = setTimeout(function () { _fetchCtxFiles(search.value); }, 150);
+        });
+    }
+    renderContextChips();
+}
+
 // 发送前拦截：命中注册表的斜杠命令直接执行，不进入模型
 function tryRunSlashCommand(rawContent) {
     if (!rawContent || !rawContent.startsWith('/')) return false;
@@ -6326,6 +6507,7 @@ function initChatShell() {
     renderWidgetLauncher('');
     initSlashCommands();
     initAtReferences();
+    initContextInject();
     initFontColorSettings();
     initNowPlayingBar();
     _cleanupRedundantViewButtons();
@@ -9002,7 +9184,15 @@ function renderLyrics() {
                 return `<span class="karaoke-word">${escapeHtml(char)}</span>`;
             }).join('');
         }
-        return `<div class="lyrics-line" data-time="${line.time}" data-index="${index}">${inner}</div>`;
+        // 多轨歌词：原文下方追加译文 / 罗马音（不参与逐字点亮）
+        let subs = '';
+        if (line.tr) {
+            subs += '<div class="lyrics-sub lyrics-tr">' + escapeHtml(String(line.tr)) + '</div>';
+        }
+        if (line.romaji) {
+            subs += '<div class="lyrics-sub lyrics-romaji">' + escapeHtml(String(line.romaji)) + '</div>';
+        }
+        return `<div class="lyrics-line" data-time="${line.time}" data-index="${index}"><div class="lyrics-main">${inner}</div>${subs}</div>`;
     }).join('');
 }
 
@@ -11555,6 +11745,9 @@ function loadSettings() {
             _setNum('subagent-max-runs', data.subagent_max_runs, 12);
             _setNum('subagent-concurrency', data.subagent_concurrency, 3);
             _setNum('subagent-max-iterations', data.subagent_max_iterations, 240);
+
+            // 系统提示词注入开关
+            renderPromptInject(data.prompt_inject);
             
             // 工作区路径
             const agentWorkspace = document.getElementById('agent-workspace');
@@ -12133,15 +12326,15 @@ function _saveWidgetGeom(id, el) {
     } catch (e) {}
 }
 
-function _applyWidgetGeom(el, geom) {
+function _applyWidgetGeom(el, geom, isDefault) {
     var layer = _widgetLayerEl();
     if (!layer) return;
     var lw = layer.clientWidth;
     var lh = layer.clientHeight;
     var w = Math.min(geom.width || 720, lw - 16);
     var h = Math.min(geom.height || 520, lh - 16);
-    // 音乐播放器需要足够版面：旧存档里的小窗口强制放大
-    if (el && el.dataset && el.dataset.widgetId === 'music') {
+    // 音乐播放器默认版面要大一些；用户手动调过的尺寸不再强制放大
+    if (isDefault && el && el.dataset && el.dataset.widgetId === 'music') {
         w = Math.max(w, Math.min(1320, lw - 32));
         h = Math.max(h, Math.min(840, lh - 32));
     }
@@ -12216,7 +12409,8 @@ function openWidget(id) {
     view.classList.add('active');
     layer.appendChild(el);
 
-    _applyWidgetGeom(el, _loadWidgetGeom(id) || _widgetDefaultGeom(item));
+    var saved = _loadWidgetGeom(id);
+    _applyWidgetGeom(el, saved || _widgetDefaultGeom(item), !saved);
     _widgets[id] = { el: el, view: view, minimized: false, max: false };
     _widgetCascade++;
 
@@ -12392,6 +12586,48 @@ function _bindWidgetEvents(id, el) {
         });
     }
 
+    // 右下角缩放手柄：浏览器原生 resize 角 handle 会被 .widget-body 盖住，
+    // 这里自己实现，WebView / 各内核行为一致。
+    var grip = el.querySelector('.widget-resize');
+    if (!grip) {
+        grip = document.createElement('div');
+        grip.className = 'widget-resize';
+        grip.title = '拖动调整大小';
+        el.appendChild(grip);
+    }
+    grip.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0) return;
+        if (el.classList.contains('is-max')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var layer = _widgetLayerEl();
+        var startX = e.clientX;
+        var startY = e.clientY;
+        var startW = el.offsetWidth;
+        var startH = el.offsetHeight;
+        var maxW = layer ? layer.clientWidth - el.offsetLeft : startW;
+        var maxH = layer ? layer.clientHeight - el.offsetTop - 12 : startH;
+        try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+        el.classList.add('is-resizing');
+
+        function onMove(ev) {
+            var w = Math.max(380, Math.min(startW + (ev.clientX - startX), maxW));
+            var h = Math.max(280, Math.min(startH + (ev.clientY - startY), maxH));
+            el.style.width = w + 'px';
+            el.style.height = h + 'px';
+        }
+        function onUp() {
+            grip.removeEventListener('pointermove', onMove);
+            grip.removeEventListener('pointerup', onUp);
+            grip.removeEventListener('pointercancel', onUp);
+            el.classList.remove('is-resizing');
+            _saveWidgetGeom(id, el);
+        }
+        grip.addEventListener('pointermove', onMove);
+        grip.addEventListener('pointerup', onUp);
+        grip.addEventListener('pointercancel', onUp);
+    });
+
     if (window.ResizeObserver) {
         var timer = null;
         el._widgetRO = new ResizeObserver(function () {
@@ -12561,7 +12797,14 @@ function _miniRenderLyrics(force) {
         return;
     }
     box.innerHTML = currentLyrics.map(function (line) {
-        return '<div class="mm-lyric">' + escapeHtml(line.text || '') + '</div>';
+        var html = '<div class="mm-lyric">' + escapeHtml(line.text || '');
+        if (line.tr) {
+            html += '<span class="mm-lyric-sub">' + escapeHtml(line.tr) + '</span>';
+        }
+        if (line.romaji) {
+            html += '<span class="mm-lyric-sub mm-lyric-roma">' + escapeHtml(line.romaji) + '</span>';
+        }
+        return html + '</div>';
     }).join('');
     box.scrollTop = 0;
 }
@@ -12775,6 +13018,8 @@ function saveSettings() {
         chat_bg: collectChatBg(),
         // 上下文压缩配置
         context_compress: collectContextCompress(),
+        // 系统提示词注入开关
+        prompt_inject: collectPromptInject(),
         // DSH 内核配置
             dsh: collectDshConfig(),
         };
@@ -12827,6 +13072,68 @@ function saveSettings() {
         showToast(errMsg, 'error');
         showError(errMsg);
     });
+}
+
+// ============= 系统提示词注入（开关 + 预览） =============
+
+var PROMPT_INJECT_META = [
+    { key: 'memory', label: '相关记忆（向量检索）' },
+    { key: 'profile', label: '用户画像' },
+    { key: 'relationship', label: '与观众的关系' },
+    { key: 'emotion', label: '情感状态' },
+    { key: 'bond', label: '羁绊状态' },
+    { key: 'likability', label: '好感度' },
+    { key: 'tools', label: '可用工具描述' },
+    { key: 'skills', label: '技能清单' },
+    { key: 'subagent', label: '子代理使用指南' },
+    { key: 'qq', label: 'QQ 好友 / 群列表' },
+    { key: 'workspace', label: '工作区与安全限制' },
+    { key: 'ask', label: '交互式提问指南' },
+    { key: 'guide', label: 'ReAct 行为指南' }
+];
+
+function renderPromptInject(flags) {
+    var grid = document.getElementById('prompt-inject-grid');
+    if (!grid) return;
+    var f = flags || {};
+    grid.innerHTML = PROMPT_INJECT_META.map(function (m) {
+        var on = f[m.key] !== false;
+        return '<label class="prompt-inject-item"><input type="checkbox" data-key="' + m.key + '"' +
+            (on ? ' checked' : '') + '><span>' + escapeHtml(m.label) + '</span></label>';
+    }).join('');
+}
+
+function collectPromptInject() {
+    var grid = document.getElementById('prompt-inject-grid');
+    var out = {};
+    if (!grid) return out;
+    grid.querySelectorAll('input[data-key]').forEach(function (el) {
+        out[el.dataset.key] = !!el.checked;
+    });
+    return out;
+}
+
+function previewPromptInjection() {
+    var box = document.getElementById('prompt-inject-preview');
+    if (!box) return;
+    box.style.display = 'block';
+    box.textContent = '生成中…';
+    fetch('/api/chat/prompt-preview')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            var lines = ['系统提示词共 ' + (d.chars || 0) + ' 字（含注入），段落明细：', ''];
+            (d.sections || []).forEach(function (s) {
+                lines.push('■ ' + s.title + '（' + s.key + '）· ' +
+                    (s.enabled ? '已注入' : '已关闭') + ' · ' + (s.chars || 0) + ' 字');
+                if (s.enabled && s.text) {
+                    lines.push(s.text.length > 600 ? s.text.slice(0, 600) + '\n…（略）' : s.text);
+                }
+                lines.push('');
+            });
+            if (!(d.sections || []).length) lines.push('（本轮没有可注入的段落）');
+            box.textContent = lines.join('\n');
+        })
+        .catch(function (e) { box.textContent = '预览失败: ' + e.message; });
 }
 
 // ============= JSON 高级编辑器 =============

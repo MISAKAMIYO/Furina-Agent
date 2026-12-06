@@ -410,6 +410,9 @@
         <div class="field full"><label>启用工具能力</label><div class="tool-toggles" id="f-tools"></div></div>
         <div class="field full"><label>MCP 桥接</label>
           <label class="tt" style="border:none;background:transparent;padding:0"><input type="checkbox" id="f-mcpbridge"><span class="n">把主引擎已配置的 MCP 服务同步注入 DSH 内核（stdio / streamable-http）</span></label></div>
+        <div class="field full"><label>上下文注入</label>
+          <label class="tt" style="border:none;background:transparent;padding:0"><input type="checkbox" id="f-injectrules"><span class="n">注入工作区规则（工作目录写权限约束 + 工作区 AGENTS.md）</span></label>
+          <label class="tt" style="border:none;background:transparent;padding:0"><input type="checkbox" id="f-injectskills"><span class="n">注入技能清单（只给名字与描述，正文按需读取）</span></label></div>
       </div>
       <div style="margin-top:16px;display:flex;gap:10px;align-items:center">
         <button class="btn" id="btn-save"><i class="fas fa-save"></i> 保存配置</button>
@@ -766,6 +769,8 @@ function loadSettingsUI(s){
   $('#f-prompt').value=d.system_prompt||'';
   $('#f-thinking').checked=d.thinking!==false;
   $('#f-mcpbridge').checked=d.mcp_bridge!==false;
+  $('#f-injectrules').checked=d.inject_workspace_rules!==false;
+  $('#f-injectskills').checked=d.inject_skills!==false;
   renderToolToggles(d.tools||['bash','fs','subagent','todo']);
 }
 function collectSettingsUI(){
@@ -776,7 +781,9 @@ function collectSettingsUI(){
     cwd:$('#f-cwd').value.trim(),session_root:$('#f-sessroot').value.trim(),kernel_dir:$('#f-kerneldir').value.trim(),
     permission_mode:$('#f-permmode').value,
     system_prompt:$('#f-prompt').value,thinking:$('#f-thinking').checked,tools:tools,
-    mcp_bridge:$('#f-mcpbridge').checked};
+    mcp_bridge:$('#f-mcpbridge').checked,
+    inject_workspace_rules:$('#f-injectrules').checked,
+    inject_skills:$('#f-injectskills').checked};
   ['api_key','api_url','model','cwd','session_root','kernel_dir','system_prompt'].forEach(k=>{if(!o[k])delete o[k];});
   if(!o.tools.length)delete o.tools;
   return o;

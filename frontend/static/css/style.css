@@ -24715,7 +24715,9 @@ html.dark .view ::-webkit-scrollbar-thumb:hover {
     min-height: 280px;
     overflow: hidden;
     pointer-events: auto;
-    resize: both;
+    /* 关闭原生 resize：右下角被 .widget-body 盖住，原生角 handle 拖不到，
+       改用 .widget-resize 自定义手柄（见 app.js _bindWidgetEvents） */
+    resize: none;
     background: var(--glass-bg-strong);
     border: 1px solid var(--glass-border-light);
     border-radius: 18px;
@@ -24725,6 +24727,42 @@ html.dark .view ::-webkit-scrollbar-thumb:hover {
     transform-origin: 50% 82%;
     will-change: transform, opacity;
 }
+
+/* 右下角缩放手柄 */
+.widget-resize {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 20px;
+    height: 20px;
+    z-index: 6;
+    cursor: nwse-resize;
+    touch-action: none;
+    border-bottom-right-radius: 18px;
+    background:
+        linear-gradient(135deg,
+            transparent 0 44%,
+            var(--text-secondary, #7a8695) 44% 50%,
+            transparent 50% 62%,
+            var(--text-secondary, #7a8695) 62% 68%,
+            transparent 68%);
+    opacity: 0.45;
+    transition: opacity 0.15s;
+}
+
+.widget:hover .widget-resize,
+.widget.is-focused .widget-resize {
+    opacity: 0.9;
+}
+
+.widget.is-max .widget-resize {
+    display: none;
+}
+
+.widget.is-resizing {
+    transition: none !important;
+}
+
 
 /* 挂件入场：模糊淡入 + 上浮放大 */
 .widget.is-entering {
@@ -25394,6 +25432,18 @@ html.dark .widget.is-focused {
     font-weight: 600;
     text-shadow: 0 0 18px rgba(0, 204, 255, 0.55);
 }
+
+#music-mini-view .mm-lyric-sub {
+    display: block;
+    font-size: 11px;
+    line-height: 1.5;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.4);
+    text-shadow: none;
+}
+
+#music-mini-view .mm-lyric.active .mm-lyric-sub { color: rgba(255, 255, 255, 0.72); }
+#music-mini-view .mm-lyric .mm-lyric-roma { font-style: italic; opacity: .85; }
 
 #music-mini-view .mm-lyric-empty {
     display: flex;
@@ -27279,4 +27329,220 @@ html.dark .dsh-reasoning-row.history {
     #bettergi-view { padding: 0 14px 32px; }
     #bettergi-view .bgi-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #bettergi-view .bgi-tab { padding: 0 11px; }
+}
+
+/* ═══════════════ 手动注入上下文（Composer） ═══════════════ */
+
+.chat-ctx-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 4px 2px;
+}
+
+.ctx-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 6px 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(127, 127, 127, 0.28);
+    background: rgba(47, 127, 214, 0.10);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.ctx-chip > i { color: var(--primary-color); font-size: 11px; }
+
+.ctx-chip-label {
+    max-width: 320px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ctx-chip-remove {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    padding: 0 2px;
+}
+
+.ctx-chip-remove:hover { color: var(--danger); }
+
+.ctx-inject-panel {
+    margin: 0 0 8px;
+    padding: 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(127, 127, 127, 0.26);
+    background: var(--bg-secondary);
+}
+
+.ctx-inject-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    color: var(--text-secondary);
+    font-size: 12.5px;
+}
+
+.ctx-inject-head > span { display: inline-flex; align-items: center; gap: 6px; }
+.ctx-inject-head > span > i { color: var(--primary-color); }
+
+.ctx-inject-close {
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.ctx-inject-close:hover { color: var(--danger); }
+
+#ctx-inject-text {
+    width: 100%;
+    resize: vertical;
+    min-height: 64px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(127, 127, 127, 0.26);
+    background: var(--bg-primary, var(--bg-secondary));
+    color: var(--text-primary);
+    font-size: 13px;
+    font-family: inherit;
+}
+
+.ctx-inject-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+}
+
+.ctx-file-box { margin-top: 8px; }
+
+#ctx-file-search {
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(127, 127, 127, 0.26);
+    background: var(--bg-primary, var(--bg-secondary));
+    color: var(--text-primary);
+    font-size: 12.5px;
+}
+
+.ctx-file-list {
+    margin-top: 6px;
+    max-height: 190px;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.ctx-file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 8px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.ctx-file-item:hover { background: rgba(47, 127, 214, 0.12); }
+.ctx-file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctx-file-size { color: var(--text-secondary); flex: none; font-size: 11.5px; }
+.ctx-file-empty { padding: 6px 2px; color: var(--text-secondary); font-size: 12.5px; }
+
+/* ═══════════════ 系统提示词注入（设置页） ═══════════════ */
+
+.prompt-inject-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 6px 12px;
+}
+
+.prompt-inject-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(127, 127, 127, 0.20);
+    font-size: 12.5px;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.prompt-inject-item:hover { background: rgba(47, 127, 214, 0.08); }
+
+.prompt-inject-preview {
+    margin-top: 8px;
+    padding: 10px;
+    max-height: 320px;
+    overflow: auto;
+    border-radius: 10px;
+    border: 1px solid rgba(127, 127, 127, 0.24);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* ═══════════════ 多轨歌词（原文 / 译文 / 罗马音） ═══════════════ */
+
+.lyrics-line .lyrics-main { display: inline; }
+
+.lyrics-line .lyrics-sub {
+    display: block;
+    font-size: .74em;
+    line-height: 1.55;
+    font-weight: 500;
+    opacity: .72;
+    margin-top: 1px;
+    letter-spacing: .01em;
+}
+
+.lyrics-line.active .lyrics-sub { opacity: .92; }
+
+.lyrics-line .lyrics-romaji {
+    font-style: italic;
+    opacity: .58;
+}
+
+.lyrics-line.active .lyrics-romaji { opacity: .82; }
+
+#music-view .lyrics-line .lyrics-sub {
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+#music-view .lyrics-line.active .lyrics-sub { font-size: 13px; }
+
+/* 带副轨的行收紧主行行高，避免译文把整行撑得太散 */
+#music-view .lyrics-line:has(.lyrics-sub) { line-height: 1.55; }
+
+#music-view .lyrics-line.active .lyrics-tr {
+    color: color-mix(in srgb, var(--ink) 74%, var(--accent));
+}
+
+@media (max-width: 720px) {
+    #music-view .lyrics-line .lyrics-sub { font-size: 11.5px; }
+    #music-view .lyrics-line.active .lyrics-sub { font-size: 13px; }
 }

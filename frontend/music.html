@@ -1365,9 +1365,11 @@
                 var text = String(r.lyrics || '');
                 var head = text.split(/\r?\n/).filter(function (l) { return l.trim() && !/^\[/.test(l); }).slice(0, 2).join(' / ');
                 var hasTime = /\[\d{1,2}:\d{2}/.test(text);
+                var songLabel = esc((r.title || '') + (r.artist ? ' - ' + r.artist : ''));
                 return '<div class="ly" style="text-align:left;font-size:12px;line-height:1.6;border:1px solid var(--hair);' +
                     'border-radius:10px;padding:8px 10px;cursor:pointer" onclick="__lyricUse(' + i + ')">' +
-                    '<div style="color:var(--ink);font-weight:600">' + esc(r.source_name || r.source || '') +
+                    '<div style="color:var(--ink);font-weight:600">' + (songLabel || esc(r.source_name || r.source || '')) + '</div>' +
+                    '<div style="color:var(--ink-2);font-size:11px">' + esc(r.source_name || r.source || '') +
                     (hasTime ? ' · 带时间轴' : ' · 纯文本') + '</div>' +
                     '<div style="color:var(--ink-3)">' + esc(head || '(空)') + '</div></div>';
             }).join('');
